@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { byUrgency, formatDate, status } from './domain/schedule'
 import { keepStorage, openStorage } from './domain/idb'
-import { NOT_SAVED, STORAGE_KEY, Store, type LogEntry, type Task } from './domain/store'
-import { execute, type Reply } from './intent/execute'
+import { NOT_SAVED, STORAGE_KEY, Store, type LogEntry, type Task, type TaskPatch } from './domain/store'
+import { addChore, editChore, execute, undoAll, type Reply } from './intent/execute'
 import { parseRules } from './intent/rules'
 import type { Intent } from './intent/schema'
 import { DEFAULT_MODEL, LlmEngine, MODELS, hasWebGPU, isModelCached, onMeteredConnection, type ModelId } from './llm/engine'
@@ -96,7 +96,7 @@ function useOverdueReminders(now: Date) {
 
 function startNotice(): Answer | undefined {
   if (store.loadError) {
-    return { reply: { tone: 'warn', text: `Saved data could not be read (${store.loadError}). A backup copy was kept in this browser. You can download it from Settings.` } }
+    return { reply: { tone: 'warn', text: `Saved data could not be read (${store.loadError}). It has not been deleted: you can download it from Settings.` } }
   }
   if (storage?.setAside) {
     return { reply: { tone: 'warn', text: 'Chores saved while this browser’s main storage was unavailable were kept as a copy. You can restore it from Settings.' } }
@@ -138,20 +138,31 @@ export function App({ onUpdate }: Props) {
     }
   }, [])
 
+  const show = useCallback((reply: Reply, source: Answer['source']) => {
+    const shown: Answer = { reply, source }
+    setAnswer(shown)
+    if (!reply.check) return
+    // Once the change is stored, this tab knows what the others did meanwhile.
+    void store.saved().then(() => {
+      const late = reply.check?.()
+      if (late) setAnswer((current) => (current === shown ? { reply: late, source } : current))
+    })
+  }, [])
+
   const run = useCallback(
     (intents: Intent[], source: Answer['source'], confirmed = false): Reply => {
       let reply: Reply = { tone: 'info', text: '' }
-      const undos: (() => void)[] = []
+      const undos: (() => Reply)[] = []
       for (const intent of intents) {
         reply = execute(intent, store, new Date(), { confirmed })
         if (reply.undo) undos.unshift(reply.undo)
       }
       // "Create it and log it" is one tap, so it is one undo.
-      if (undos.length) reply = { ...reply, undo: () => undos.forEach((undo) => undo()) }
-      setAnswer({ reply, source })
+      if (undos.length) reply = { ...reply, undo: () => undoAll(undos) }
+      show(reply, source)
       return reply
     },
-    [],
+    [show],
   )
 
   const submit = useCallback(
@@ -187,17 +198,20 @@ export function App({ onUpdate }: Props) {
   }, [run])
 
   const removeEntry = useCallback((task: Task, entry: LogEntry) => {
-    store.removeEntry(entry)
-    setAnswer({
-      reply: { tone: 'ok', text: `Removed from “${task.name}”: ${formatDate(new Date(entry.at))}.`, undo: () => store.getTask(task.id) && store.logDone(task.id, new Date(entry.at)) },
-      source: 'tap',
-    })
-  }, [])
+    const restore = store.removeEntry(entry)
+    show({ tone: 'ok', text: `Removed from “${task.name}”: ${formatDate(new Date(entry.at))}.`, undo: () => (restore(), undoAll([])) }, 'tap')
+  }, [show])
+
+  const add = useCallback((input: { name: string; intervalDays?: number }) => show(addChore(store, input), 'tap'), [show])
+
+  const edit = useCallback((task: Task, patch: TaskPatch) => {
+    // Nothing edited, or deleted in another tab while the form was open: nothing to save.
+    if (Object.keys(patch).length && store.getTask(task.id)) show(editChore(store, task, patch), 'tap')
+  }, [show])
 
   const undo = useCallback(() => {
-    answer?.reply.undo?.()
-    setAnswer({ reply: { tone: 'info', text: 'Undone.' }, source: 'tap' })
-  }, [answer])
+    if (answer?.reply.undo) show(answer.reply.undo(), 'tap')
+  }, [answer, show])
 
   const chooseModel = useCallback((modelId: ModelId) => {
     writeSetting(MODEL_KEY, modelId)
@@ -270,6 +284,8 @@ export function App({ onUpdate }: Props) {
               onDone={markDone}
               onDelete={(task) => run([{ action: 'delete', task: task.name, taskId: task.id }], 'tap', true)}
               onRemoveEntry={removeEntry}
+              onAdd={add}
+              onEdit={edit}
               onExample={(text) => void submit(text)}
             />
           </main>

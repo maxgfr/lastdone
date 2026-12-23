@@ -1,6 +1,6 @@
 // Runs an intent against the store, deterministically, and phrases the answer.
 import { daysBetween, formatDate, lastDone, nextDue, relativeDay, status } from '../domain/schedule'
-import { toTaskName, type Store, type Task } from '../domain/store'
+import { toTaskName, type Store, type Task, type TaskPatch } from '../domain/store'
 import { parseDay, type Intent } from './schema'
 
 export interface Reply {
@@ -8,8 +8,13 @@ export interface Reply {
   tone: 'ok' | 'info' | 'warn'
   /** A follow-up the user can accept in one tap (create an unknown task, confirm a deletion). */
   suggestion?: { label: string; intents: Intent[] }
-  /** Takes the change back. Absent when nothing changed. */
-  undo?: () => void
+  /** Takes the change back, and says whether it could. Absent when nothing changed. */
+  undo?: () => Reply
+  /**
+   * The reply to give instead if another tab got there first. Ask again once the store has
+   * saved: only then has this tab met what the others wrote.
+   */
+  check?: () => Reply | undefined
 }
 
 export function formatInterval(days: number): string {
@@ -34,8 +39,58 @@ export function describeDue(task: Task, store: Store, now: Date): string | undef
   return `Next: ${relativeDay(due, now)} (${formatDate(due, now)}).`
 }
 
-const putBack = (store: Store, { id, name, aliases, intervalDays = null }: Omit<Task, 'intervalDays'> & { intervalDays?: number | null }) =>
-  void (store.getTask(id) && store.updateTask(id, { name, aliases, intervalDays }))
+/** The reply once the outcome is known: the one `check` finds, or the reply itself. */
+export const settle = (reply: Reply): Reply => reply.check?.() ?? reply
+
+const deletedElsewhere = (name: string): Reply => ({ tone: 'warn', text: `“${name}” was deleted in another tab, so nothing was saved.` })
+
+const undone = (check: Reply['check']): Reply => settle({ tone: 'info', text: 'Undone.', ...(check ? { check } : {}) })
+
+/** Takes back several changes as one, last one first. Says so when one of them had to stay. */
+export function undoAll(undos: (() => Reply)[]): Reply {
+  const replies = undos.map((undo) => undo())
+  return replies.find((r) => r.tone === 'warn') ?? undone(() => replies.map((r) => r.check?.()).find(Boolean))
+}
+
+/** Adds a chore, from a sentence or from the form. */
+export function addChore(store: Store, input: { name: string; intervalDays?: number }): Reply {
+  const created = store.addTask(input)
+  const every = created.intervalDays ? `, ${formatInterval(created.intervalDays)}` : ''
+  return {
+    tone: 'ok',
+    text: `New task “${created.name}”${every}.`,
+    undo: () => {
+      store.removeNew(created)
+      return undone(() =>
+        store.getTask(created.id) && { tone: 'warn', text: `“${created.name}” has been changed or done since, so it was kept.` },
+      )
+    },
+  }
+}
+
+/** Renames a chore or changes its schedule, from a sentence or from the form. */
+export function editChore(store: Store, task: Task, patch: TaskPatch, text?: (updated: Task) => string): Reply {
+  const { task: updated, undo } = store.editTask(task.id, patch)
+  const changes = [
+    patch.name !== undefined ? `renamed to “${updated.name}”` : '',
+    patch.intervalDays === undefined ? '' : updated.intervalDays ? `now ${formatInterval(updated.intervalDays)}` : 'no schedule any more',
+  ].filter(Boolean)
+  return settle({
+    tone: 'ok',
+    text: text?.(updated) ?? `“${task.name}”: ${changes.join(', ')}.`,
+    check: () => (store.getTask(task.id) ? undefined : deletedElsewhere(task.name)),
+    undo: () => {
+      undo()
+      return undone(() => {
+        const current = store.getTask(task.id)
+        if (!current) return deletedElsewhere(task.name)
+        const kept =
+          (patch.name !== undefined && current.name !== task.name) || (patch.intervalDays !== undefined && current.intervalDays !== task.intervalDays)
+        return kept ? { tone: 'warn', text: `“${current.name}” has been changed since, so that change was kept.` } : undefined
+      })
+    },
+  })
+}
 
 function unknownTask(intent: Intent): Reply {
   const name = toTaskName(intent.task)
@@ -65,10 +120,15 @@ export function execute(intent: Intent, store: Store, now = new Date(), options:
       if (at > now) return { tone: 'warn', text: 'That date is in the future, so nothing was logged.' }
       const before = store.log.length
       const entry = store.logDone(task.id, at)
-      const undo = store.log.length > before ? { undo: () => store.removeEntry(entry) } : {}
+      const undo = store.log.length > before ? { undo: () => (store.removeEntry(entry), undone(undefined)) } : {}
       const when = daysBetween(now, at) === 0 ? 'today' : `${relativeDay(at, now)}, on ${formatDate(at, now)}`
       const due = describeDue(task, store, now)
-      return { tone: 'ok', text: `Logged: “${task.name}” done ${when}.${due ? ` ${due}` : ''}`, ...undo }
+      return settle({
+        tone: 'ok',
+        text: `Logged: “${task.name}” done ${when}.${due ? ` ${due}` : ''}`,
+        check: () => (store.getTask(task.id) ? undefined : deletedElsewhere(task.name)),
+        ...undo,
+      })
     }
 
     case 'query': {
@@ -88,15 +148,12 @@ export function execute(intent: Intent, store: Store, now = new Date(), options:
         if (!intent.intervalDays || intent.intervalDays === task.intervalDays) {
           return { tone: 'info', text: `“${task.name}” already exists.` }
         }
-        const updated = store.updateTask(task.id, { intervalDays: intent.intervalDays })
-        return { tone: 'ok', text: `“${task.name}” is now ${formatInterval(updated.intervalDays!)}.`, undo: () => putBack(store, task) }
+        return editChore(store, task, { intervalDays: intent.intervalDays }, (t) => `“${t.name}” is now ${formatInterval(t.intervalDays!)}.`)
       }
-      const created = store.addTask({
+      return addChore(store, {
         name: toTaskName(intent.task),
         ...(intent.intervalDays ? { intervalDays: intent.intervalDays } : {}),
       })
-      const every = created.intervalDays ? `, ${formatInterval(created.intervalDays)}` : ''
-      return { tone: 'ok', text: `New task “${created.name}”${every}.`, undo: () => store.deleteTask(created.id) }
     }
 
     case 'update': {
@@ -104,21 +161,15 @@ export function execute(intent: Intent, store: Store, now = new Date(), options:
       if (!intent.intervalDays && !intent.newName) {
         return { tone: 'info', text: `What should change for “${task.name}”? For example: “every 10 days”.` }
       }
-      const updated = store.updateTask(task.id, {
+      return editChore(store, task, {
         ...(intent.newName ? { name: intent.newName, aliases: [...new Set([...task.aliases, task.name])] } : {}),
         ...(intent.intervalDays ? { intervalDays: intent.intervalDays } : {}),
       })
-      const changes = [
-        intent.newName ? `renamed to “${updated.name}”` : '',
-        intent.intervalDays ? `now ${formatInterval(updated.intervalDays!)}` : '',
-      ].filter(Boolean)
-      return { tone: 'ok', text: `“${task.name}”: ${changes.join(', ')}.`, undo: () => putBack(store, task) }
     }
 
     case 'delete': {
       if (!task) return { tone: 'warn', text: `There is no task “${intent.task}” to delete.` }
-      const entries = store.history(task.id)
-      const count = entries.length
+      const count = store.history(task.id).length
       if (!options.confirmed) {
         return {
           tone: 'warn',
@@ -126,8 +177,8 @@ export function execute(intent: Intent, store: Store, now = new Date(), options:
           suggestion: { label: 'Delete', intents: [{ action: 'delete', task: task.name, taskId: task.id }] },
         }
       }
-      store.deleteTask(task.id)
-      return { tone: 'ok', text: `“${task.name}” deleted.`, undo: () => store.restoreTask(task, entries) }
+      const restore = store.deleteTask(task.id)
+      return { tone: 'ok', text: `“${task.name}” deleted.`, undo: () => (restore(), undone(undefined)) }
     }
 
     case 'list': {

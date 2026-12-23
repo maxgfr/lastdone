@@ -1,4 +1,4 @@
-import { COPY_PREFIX, STORAGE_KEY, type KeyValue } from './store'
+import { COPY_PREFIX, STORAGE_KEY, copyKey, type KeyValue } from './store'
 
 // maxgfr.github.io serves many apps from one origin, so they all share one localStorage quota
 // (about 5 MB). The chore history grows without bound, so it lives in IndexedDB, under a database
@@ -64,7 +64,7 @@ async function migrate(db: IDBDatabase, values: Map<string, string>, legacy: Sto
     const value = legacy.getItem(key)
     if (value === null) continue
     if (![...values.values()].includes(value)) {
-      const target = values.has(key) ? `${COPY_PREFIX}${Date.now()}` : key
+      const target = values.has(key) ? copyKey((k) => values.has(k) || keys.includes(k)) : key
       await put(db, target, value)
       values.set(target, value)
       setAside ||= target !== key
@@ -73,6 +73,15 @@ async function migrate(db: IDBDatabase, values: Map<string, string>, legacy: Sto
     legacy.removeItem(key)
   }
   return setAside
+}
+
+function browserFactory(): IDBFactory | undefined {
+  try {
+    return globalThis.indexedDB
+  } catch {
+    // Some browsers throw on the mere access when site data is blocked.
+    return undefined
+  }
 }
 
 function legacyStorage(): Storage | undefined {
@@ -89,7 +98,7 @@ function legacyStorage(): Storage | undefined {
  * Falls back to localStorage, then to memory only, when IndexedDB is unavailable.
  */
 export async function openStorage(
-  factory: IDBFactory | undefined = globalThis.indexedDB,
+  factory: IDBFactory | undefined = browserFactory(),
   legacy: Storage | undefined = legacyStorage(),
 ): Promise<KeyValue | undefined> {
   if (!factory) return legacy

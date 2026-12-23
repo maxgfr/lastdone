@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { daysBetween, formatDate, lastDone, nextDue, relativeDay, status, type Status } from '../domain/schedule'
-import type { LogEntry, Store, Task } from '../domain/store'
+import type { LogEntry, Store, Task, TaskPatch } from '../domain/store'
 import { formatInterval } from '../intent/execute'
 import { MAX_INTERVAL } from '../intent/schema'
 
@@ -12,6 +12,8 @@ interface Props {
   onDone: (taskId: string, at?: Date) => void
   onDelete: (task: Task) => void
   onRemoveEntry: (task: Task, entry: LogEntry) => void
+  onAdd: (input: { name: string; intervalDays?: number }) => void
+  onEdit: (task: Task, patch: TaskPatch) => void
   onExample: (text: string) => void
 }
 
@@ -88,8 +90,8 @@ export interface ScheduleDraft {
  * The update for the fields the user actually edited. Untouched fields are left out, so a
  * change made meanwhile (a sentence in the composer) is never overwritten by a stale form.
  */
-export function schedulePatch(task: Task, draft: ScheduleDraft): { name?: string; aliases?: string[]; intervalDays?: number | null } {
-  const patch: { name?: string; aliases?: string[]; intervalDays?: number | null } = {}
+export function schedulePatch(task: Task, draft: ScheduleDraft): TaskPatch {
+  const patch: TaskPatch = {}
   const name = draft.name?.trim()
   if (name && name !== task.name) {
     patch.name = name
@@ -102,12 +104,12 @@ export function schedulePatch(task: Task, draft: ScheduleDraft): { name?: string
   return patch
 }
 
-type RowActions = Pick<Props, 'store' | 'now' | 'onDone' | 'onDelete' | 'onRemoveEntry'>
+type RowActions = Pick<Props, 'store' | 'now' | 'onDone' | 'onDelete' | 'onRemoveEntry' | 'onEdit'>
 
-function History({ task, store, now, onDone, onDelete, onRemoveEntry }: RowActions & { task: Task }) {
+function History({ task, store, now, onDone, onDelete, onRemoveEntry, onEdit }: RowActions & { task: Task }) {
   const entries = store.history(task.id)
   const history = useRef<HTMLElement>(null)
-  const [confirming, setConfirming] = useState<string | undefined>()
+  const [confirming, setConfirming] = useState<number | undefined>()
   const [showAll, setShowAll] = useState(false)
   const [draft, setDraft] = useState<ScheduleDraft>({})
   const every = draft.every ?? (task.intervalDays ? String(task.intervalDays) : '')
@@ -119,7 +121,7 @@ function History({ task, store, now, onDone, onDelete, onRemoveEntry }: RowActio
 
   const saveSchedule = (event: FormEvent) => {
     event.preventDefault()
-    store.updateTask(task.id, schedulePatch(task, draft))
+    onEdit(task, schedulePatch(task, draft))
     setDraft({})
   }
 
@@ -147,12 +149,12 @@ function History({ task, store, now, onDone, onDelete, onRemoveEntry }: RowActio
                     {at.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(at.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) })}
                   </span>
                   <span className="history__ago">{relativeDay(at, now)}</span>
-                  {confirming === entry.at ? (
-                    <button type="button" className="text-button text-button--danger" onClick={() => { onRemoveEntry(task, entry); history.current?.focus() }}>
+                  {confirming === i ? (
+                    <button type="button" className="text-button text-button--danger" onClick={() => { onRemoveEntry(task, entry); setConfirming(undefined); history.current?.focus() }}>
                       Confirm remove
                     </button>
                   ) : (
-                    <button type="button" className="text-button" onClick={() => setConfirming(entry.at)}>
+                    <button type="button" className="text-button" onClick={() => setConfirming(i)}>
                       Remove
                     </button>
                   )}
@@ -262,7 +264,7 @@ function Row({ task, log, open, next, onToggle, rowRef, ...actions }: RowActions
   )
 }
 
-function AddChore({ store }: { store: Store }) {
+function AddChore({ store, onAdd }: Pick<Props, 'store' | 'onAdd'>) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [every, setEvery] = useState('')
@@ -278,7 +280,7 @@ function AddChore({ store }: { store: Store }) {
       return
     }
     const days = Number(every)
-    store.addTask({ name, ...(every && days >= 1 ? { intervalDays: Math.round(days) } : {}) })
+    onAdd({ name, ...(every && days >= 1 ? { intervalDays: Math.round(days) } : {}) })
     setName('')
     setEvery('')
     setError('')
@@ -312,7 +314,7 @@ function AddChore({ store }: { store: Store }) {
   )
 }
 
-export function TaskList({ tasks, store, log, now, onDone, onDelete, onRemoveEntry, onExample }: Props) {
+export function TaskList({ tasks, store, log, now, onDone, onDelete, onRemoveEntry, onAdd, onEdit, onExample }: Props) {
   const [openId, setOpenId] = useState<string | undefined>()
   const board = useRef<HTMLElement>(null)
   const rows = useRef(new Map<string, HTMLLIElement>())
@@ -374,6 +376,7 @@ export function TaskList({ tasks, store, log, now, onDone, onDelete, onRemoveEnt
       onDone={onDone}
       onDelete={(deleted) => { onDelete(deleted); board.current?.focus() }}
       onRemoveEntry={onRemoveEntry}
+      onEdit={onEdit}
       open={openId === task.id}
       next={task.id === nextId}
       onToggle={() => setOpenId((id) => (id === task.id ? undefined : task.id))}
@@ -403,7 +406,7 @@ export function TaskList({ tasks, store, log, now, onDone, onDelete, onRemoveEnt
               </li>
             ))}
           </ul>
-          <AddChore store={store} />
+          <AddChore store={store} onAdd={onAdd} />
         </div>
       ) : (
         <>
@@ -414,7 +417,7 @@ export function TaskList({ tasks, store, log, now, onDone, onDelete, onRemoveEnt
               <ol className="rows">{free.map(renderRow)}</ol>
             </>
           )}
-          <AddChore store={store} />
+          <AddChore store={store} onAdd={onAdd} />
         </>
       )}
     </section>

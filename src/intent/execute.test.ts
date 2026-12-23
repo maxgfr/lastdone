@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Store, type KeyValue } from '../domain/store'
-import { execute, formatInterval } from './execute'
+import { addChore, editChore, execute, formatInterval } from './execute'
 import type { Intent } from './schema'
 
 const memory = (): KeyValue => {
@@ -147,7 +147,78 @@ describe('undo', () => {
   })
 })
 
+describe('undo, when something else changed since', () => {
+  it('keeps a new chore that another tab marked as done', () => {
+    const storage = memory()
+    const a = new Store(storage)
+    const reply = execute({ action: 'create', task: 'vidange' }, a, now)
+    const b = new Store(storage)
+    b.logDone(b.tasks[0]!.id, now)
+    expect(reply.undo!()).toMatchObject({ tone: 'warn' })
+    const stored = new Store(storage)
+    expect(stored.tasks).toHaveLength(1)
+    expect(stored.log).toHaveLength(1)
+  })
+
+  it('takes back a schedule but keeps a later rename', () => {
+    const { store, plants } = setup()
+    const reply = execute({ action: 'create', task: 'arroser', intervalDays: 3 }, store, now)
+    store.updateTask(plants.id, { name: 'Jardin' })
+    reply.undo!()
+    expect(store.getTask(plants.id)).toMatchObject({ name: 'Jardin', intervalDays: 7 })
+  })
+
+  it('keeps a schedule set after the one it takes back, and says so', () => {
+    const { store, plants } = setup()
+    const reply = execute({ action: 'create', task: 'arroser', intervalDays: 3 }, store, now)
+    store.updateTask(plants.id, { intervalDays: 10 })
+    expect(reply.undo!()).toMatchObject({ tone: 'warn' })
+    expect(store.getTask(plants.id)?.intervalDays).toBe(10)
+  })
+})
+
+describe('a chore deleted in another tab', () => {
+  it('is not said to be logged', () => {
+    const storage = memory()
+    const task = new Store(storage).addTask({ name: 'Mop the floor' })
+    const a = new Store(storage)
+    const b = new Store(storage)
+    a.deleteTask(task.id)
+    const reply = execute({ action: 'log', task: task.name, taskId: task.id }, b, now)
+    expect(reply).toMatchObject({ tone: 'warn', text: '“Mop the floor” was deleted in another tab, so nothing was saved.' })
+    expect(reply.undo).toBeUndefined()
+  })
+})
+
+describe('the forms', () => {
+  it('can undo a chore they added', () => {
+    const { store } = setup()
+    const reply = addChore(store, { name: 'Mop the floor', intervalDays: 7 })
+    expect(reply.text).toBe('New task “Mop the floor”, every week.')
+    reply.undo!()
+    expect(store.tasks).toHaveLength(1)
+  })
+
+  it('can undo an edit, a removed schedule included', () => {
+    const { store, plants } = setup()
+    const before = store.getSnapshot()
+    const reply = editChore(store, plants, { name: 'Jardin', aliases: [plants.name], intervalDays: null })
+    expect(reply.text).toBe('“Arroser les plantes”: renamed to “Jardin”, no schedule any more.')
+    expect(store.getTask(plants.id)).not.toHaveProperty('intervalDays')
+    reply.undo!()
+    expect(store.getSnapshot()).toEqual(before)
+  })
+})
+
 describe('neighbouring chores', () => {
+  it('does not take one word for another that differs by a letter', () => {
+    const store = new Store(memory())
+    const cats = store.addTask({ name: 'Feed cats', intervalDays: 7 })
+    execute({ action: 'create', task: 'feed rats', intervalDays: 1 }, store, now)
+    expect(store.getTask(cats.id)?.intervalDays).toBe(7)
+    expect(store.tasks.map((t) => t.name)).toEqual(['Feed cats', 'Feed rats'])
+  })
+
   it('adds a chore rather than changing the schedule of one with a shorter name', () => {
     const store = new Store(memory())
     const kettle = store.addTask({ name: 'Descale the kettle', intervalDays: 30 })

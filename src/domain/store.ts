@@ -37,14 +37,17 @@ export function keyTokens(text: string): string[] {
     .map(stem)
 }
 
-/** Edit distance counting an adjacent swap as one edit ("arosser" vs "arroser"). */
+/**
+ * Edit distance counting an adjacent swap as one edit ("arosser" vs "arroser"), and a letter
+ * replaced by another as two: that is how other words are made ("cats", "rats").
+ */
 function editDistance(a: string, b: string): number {
   const d = Array.from({ length: a.length + 1 }, (_, i) =>
     Array.from({ length: b.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)),
   )
   for (let i = 1; i <= a.length; i++) {
     for (let j = 1; j <= b.length; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1
+      const cost = a[i - 1] === b[j - 1] ? 0 : 2
       let best = Math.min(d[i - 1]![j]! + 1, d[i]![j - 1]! + 1, d[i - 1]![j - 1]! + cost)
       if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) best = Math.min(best, d[i - 2]![j - 2]! + 1)
       d[i]![j] = best
@@ -152,6 +155,12 @@ export interface Copy {
 
 export const STORAGE_KEY = 'lastdone:data'
 export const COPY_PREFIX = `${STORAGE_KEY}:backup-`
+/** A free key for a copy made now: two copies can be made in the same millisecond. */
+export function copyKey(taken: (key: string) => boolean): string {
+  let time = Date.now()
+  while (taken(`${COPY_PREFIX}${time}`)) time++
+  return `${COPY_PREFIX}${time}`
+}
 export const NOT_SAVED = 'This browser refused to save (its storage may be full), so the change only lasts until you close the tab.'
 const SCHEMA_VERSION = 1
 
@@ -176,12 +185,20 @@ function isValidDate(value: unknown): value is string {
   return typeof value === 'string' && !Number.isNaN(Date.parse(value))
 }
 
-/** Validates untrusted data (stored or from an imported file). Throws on bad shape. */
-export function parseData(raw: unknown): Data {
+/** False for a day the calendar does not have (February 30), which Date.parse turns into another. */
+const isRealDay = (value: string) => !/^\d{4}-\d{2}-\d{2}/.test(value) || parseDay(value.slice(0, 10)) !== undefined
+
+/**
+ * Validates untrusted data (stored or from an imported file). Throws on bad shape.
+ * `strict` is for files: what is already saved here is never refused for a check added since.
+ */
+export function parseData(raw: unknown, strict = false): Data {
   if (typeof raw !== 'object' || raw === null) throw new Error('Invalid format: an object is expected.')
   const { version, tasks, log } = raw as Record<string, unknown>
   if (version !== SCHEMA_VERSION) throw new Error(`Unsupported data version: ${String(version)}.`)
   if (!Array.isArray(tasks) || !Array.isArray(log)) throw new Error('Invalid format: “tasks” and “log” are expected.')
+  const given = new Set(tasks.map((t) => (t as { id?: unknown } | null)?.id))
+  const ids = new Set<string>()
   const parsedTasks = tasks.map((t, i): Task => {
     const task = (t ?? {}) as Record<string, unknown>
     if (typeof task.id !== 'string' || typeof task.name !== 'string' || !task.name.trim()) {
@@ -191,20 +208,24 @@ export function parseData(raw: unknown): Data {
     if (interval !== undefined && (typeof interval !== 'number' || !(interval > 0))) {
       throw new Error(`Invalid interval for “${task.name}”.`)
     }
+    // Two chores under one id would be deleted together: the second gets its own, always the same.
+    let id = task.id
+    for (let n = 2; ids.has(id) || (id !== task.id && given.has(id)); n++) id = `${task.id}-${n}`
+    ids.add(id)
     return {
-      id: task.id,
+      id,
       name: task.name,
       aliases: Array.isArray(task.aliases) ? task.aliases.filter((a): a is string => typeof a === 'string') : [],
       ...(interval !== undefined ? { intervalDays: cleanInterval(interval) } : {}),
       createdAt: isValidDate(task.createdAt) ? task.createdAt : new Date(0).toISOString(),
     }
   })
-  const ids = new Set(parsedTasks.map((t) => t.id))
   const parsedLog = log.map((e, i): LogEntry => {
     const entry = (e ?? {}) as Record<string, unknown>
     if (typeof entry.taskId !== 'string' || !ids.has(entry.taskId) || !isValidDate(entry.at)) {
       throw new Error(`Log entry #${i + 1} is invalid.`)
     }
+    if (strict && !isRealDay(entry.at)) throw new Error(`Log entry #${i + 1} has a date that does not exist: ${entry.at}.`)
     // Entries are compared as text, so every date has to be written the same way.
     return { taskId: entry.taskId, at: (parseDay(entry.at) ?? new Date(entry.at)).toISOString() }
   })
@@ -219,7 +240,18 @@ export function parseExport(text: string): Data {
   } catch {
     throw new Error('The file is not valid JSON.')
   }
-  return parseData(raw)
+  return parseData(raw, true)
+}
+
+/** Whether two states of a chore say the same thing. */
+const sameTask = (a: Task, b: Task) =>
+  a.name === b.name && a.intervalDays === b.intervalDays && a.aliases.join('\n') === b.aliases.join('\n')
+
+export interface TaskPatch {
+  name?: string
+  /** null removes the schedule. */
+  intervalDays?: number | null
+  aliases?: string[]
 }
 
 interface Change {
@@ -236,8 +268,10 @@ export class Store {
   private stored: { raw: string | null; data: Data }
   /** Changes made here that storage does not hold yet. */
   private unsaved: Change[] = []
-  /** Set when stored data could not be read; the raw value is kept under a backup key. */
+  /** Set when stored data could not be read; the raw value stays, and is copied before it is replaced. */
   readonly loadError?: string
+  /** Stored data this version cannot read. */
+  private unreadable?: { text: string; since: Date }
 
   constructor(
     private storage: KeyValue | undefined = browserStorage(),
@@ -259,17 +293,24 @@ export class Store {
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err)
       // Until the next change the unreadable value stays in place, so each start meets it again.
-      if (raw !== null && !this.copies().some((c) => c.text === raw)) this.writeCopy(raw)
+      if (raw !== null) {
+        if (!this.isCopied(raw)) this.writeCopy(raw)
+        this.unreadable = { text: raw, since: new Date() }
+      }
       return { raw, data: empty(), error }
     }
   }
 
   private writeCopy(raw: string) {
     try {
-      void this.storage?.setItem(`${COPY_PREFIX}${Date.now()}`, raw)?.catch(() => undefined)
+      void this.storage?.setItem(copyKey((key) => this.storage?.getItem(key) != null), raw)?.catch(() => undefined)
     } catch {
-      // Refused: the original is still under its own key.
+      // Refused: the original is still under its own key, and merge() copies it before replacing it.
     }
+  }
+
+  private isCopied(text: string): boolean {
+    return this.keptCopies().some((c) => c.text === text)
   }
 
   private pending: Promise<boolean> = Promise.resolve(true)
@@ -285,8 +326,14 @@ export class Store {
     return this.pending
   }
 
-  /** Copies set aside, newest first. */
+  /** Copies set aside, newest first; unreadable data that could not be copied is one of them. */
   copies(): Copy[] {
+    const kept = this.keptCopies()
+    if (!this.unreadable || kept.some((c) => c.text === this.unreadable?.text)) return kept
+    return [{ key: STORAGE_KEY, text: this.unreadable.text, savedAt: this.unreadable.since }, ...kept]
+  }
+
+  private keptCopies(): Copy[] {
     const storage = this.storage as (KeyValue & Partial<Storage>) | undefined
     if (!storage) return []
     const keys =
@@ -303,11 +350,13 @@ export class Store {
     let data = elsewhere ? parseData(JSON.parse(raw)) : this.stored.data
     const entries: Record<string, string> = {}
     const changes = [...this.unsaved]
+    // Written with the change, before it: refused together, so nothing is replaced without its copy.
+    const setAside = (text: string) => {
+      if (!this.isCopied(text)) entries[copyKey((key) => key in entries || this.storage?.getItem(key) != null)] = text
+    }
+    if (changes.length && raw !== null && raw === this.unreadable?.text) setAside(raw)
     for (const { apply, keepCopy } of changes) {
-      if (keepCopy && data.tasks.length) {
-        const text = JSON.stringify(data)
-        if (!this.copies().some((c) => c.text === text)) entries[`${COPY_PREFIX}${Date.now()}`] = text
-      }
+      if (keepCopy && data.tasks.length) setAside(JSON.stringify(data))
       data = apply(data)
     }
     if (changes.length) entries[STORAGE_KEY] = JSON.stringify(data)
@@ -421,7 +470,21 @@ export class Store {
     )
   }
 
-  updateTask(id: string, patch: { name?: string; intervalDays?: number | null; aliases?: string[] }): Task {
+  /** Undo of addTask: takes the chore out again, unless it has been changed or done since. */
+  removeNew(created: Task) {
+    this.commit((data) => {
+      const task = data.tasks.find((t) => t.id === created.id)
+      if (!task || !sameTask(task, created) || data.log.some((e) => e.taskId === created.id)) return data
+      return { ...data, tasks: data.tasks.filter((t) => t !== task) }
+    })
+  }
+
+  updateTask(id: string, patch: TaskPatch): Task {
+    return this.editTask(id, patch).task
+  }
+
+  /** Changes a chore. `undo` puts back only what this change replaced, and only where nothing has replaced it since. */
+  editTask(id: string, patch: TaskPatch): { task: Task; undo: () => void } {
     const found = this.getTask(id)
     if (!found) throw new Error('Task not found.')
     const patched = (current: Task): Task => {
@@ -432,16 +495,44 @@ export class Store {
       else if (patch.intervalDays !== undefined) next.intervalDays = cleanInterval(patch.intervalDays)
       return next
     }
-    this.commit((data) => ({ ...data, tasks: data.tasks.map((t) => (t.id === id ? patched(t) : t)) }))
-    return this.getTask(id) ?? patched(found)
+    const edit = (change: (current: Task) => Task) =>
+      this.commit((data) => ({ ...data, tasks: data.tasks.map((t) => (t.id === id ? change(t) : t)) }))
+    // Taken from the data the change really met, which another tab may have written.
+    let before = found
+    edit((current) => {
+      const next = patched(current)
+      if (!sameTask(current, next)) before = current
+      return next
+    })
+    const undo = () => {
+      const was = before
+      const made = patched(was)
+      edit((current) => {
+        const next: Task = { ...current }
+        if (current.name === made.name) next.name = was.name
+        if (current.aliases.join('\n') === made.aliases.join('\n')) next.aliases = was.aliases
+        if (current.intervalDays === made.intervalDays) {
+          if (was.intervalDays === undefined) delete next.intervalDays
+          else next.intervalDays = was.intervalDays
+        }
+        return next
+      })
+    }
+    return { task: this.getTask(id) ?? patched(found), undo }
   }
 
-  deleteTask(id: string) {
-    this.commit((data) => ({
-      ...data,
-      tasks: data.tasks.filter((t) => t.id !== id),
-      log: data.log.filter((e) => e.taskId !== id),
-    }))
+  /** Deletes a chore and its history. Returns the undo, which brings back all that was really deleted. */
+  deleteTask(id: string): () => void {
+    let deleted: { task: Task; entries: LogEntry[] } | undefined
+    this.commit((data) => {
+      const task = data.tasks.find((t) => t.id === id)
+      if (!task) return data
+      deleted = { task, entries: data.log.filter((e) => e.taskId === id) }
+      return { ...data, tasks: data.tasks.filter((t) => t.id !== id), log: data.log.filter((e) => e.taskId !== id) }
+    })
+    return () => {
+      if (deleted) this.restoreTask(deleted.task, deleted.entries)
+    }
   }
 
   /** Logs a task once per instant: the same past day given twice is one entry. */
@@ -457,9 +548,23 @@ export class Store {
     return entry
   }
 
-  /** Removes one log entry (undo of a mistaken "Fait"). */
-  removeEntry(entry: LogEntry) {
-    this.commit((data) => ({ ...data, log: data.log.filter((e) => e.taskId !== entry.taskId || e.at !== entry.at) }))
+  /**
+   * Removes one log entry, and only one: earlier versions could log the same day twice.
+   * Returns the undo.
+   */
+  removeEntry(entry: LogEntry): () => void {
+    const same = (e: LogEntry) => e.taskId === entry.taskId && e.at === entry.at
+    const count = (log: LogEntry[]) => log.filter(same).length
+    // Counted, so that the change met twice removes one entry all the same.
+    const before = count(this.data.log)
+    this.commit((data) => {
+      const at = count(data.log) >= before ? data.log.findLastIndex(same) : -1
+      return at < 0 ? data : { ...data, log: data.log.filter((_, i) => i !== at) }
+    })
+    return () =>
+      this.commit((data) =>
+        count(data.log) < before && data.tasks.some((t) => t.id === entry.taskId) ? { ...data, log: [...data.log, entry] } : data,
+      )
   }
 
   /** Entries for one task, newest first. */

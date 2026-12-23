@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { STORAGE_KEY, Store, normalize, similarity, stem, toTaskName, type KeyValue } from './store'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { COPY_PREFIX, STORAGE_KEY, Store, normalize, similarity, stem, toTaskName, type KeyValue } from './store'
 
 function memory(initial: Record<string, string> = {}): KeyValue & { data: Record<string, string> } {
   const data = { ...initial }
@@ -248,6 +248,57 @@ describe('Store copies', () => {
   })
 })
 
+describe('Store copies, when the storage is full', () => {
+  afterEach(() => void vi.restoreAllMocks())
+
+  function full(initial: Record<string, string> = {}) {
+    const storage = memory(initial)
+    let refuses: (key: string) => boolean = () => false
+    return {
+      data: storage.data,
+      getItem: storage.getItem,
+      setItem: (key: string, value: string) => {
+        if (refuses(key)) throw new Error('quota')
+        return storage.setItem(key, value)
+      },
+      keys: () => Object.keys(storage.data),
+      refuse: (when: (key: string) => boolean) => void (refuses = when),
+    }
+  }
+
+  it('never replaces unreadable data that could not be copied', async () => {
+    const storage = full({ [STORAGE_KEY]: '{broken' })
+    // Room for a small change, not for the copy.
+    storage.refuse((key) => key.startsWith(COPY_PREFIX))
+    const store = new Store(storage)
+    expect(store.copies().map((c) => c.text)).toEqual(['{broken'])
+    store.addTask({ name: 'Mop the floor' })
+    expect(storage.data[STORAGE_KEY]).toBe('{broken')
+    expect(await store.saved()).toBe(false)
+
+    storage.refuse(() => false)
+    store.sync()
+    expect(store.copies().map((c) => c.text)).toEqual(['{broken'])
+    expect(new Store(storage).tasks.map((t) => t.name)).toEqual(['Mop the floor'])
+  })
+
+  it('gives two copies made in the same millisecond a key each', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1_790_000_000_000)
+    const storage = full()
+    const store = new Store(storage)
+    store.addTask({ name: 'Mop the floor' })
+    const mine = store.exportJSON()
+    storage.refuse(() => true)
+    const other = JSON.stringify({ version: 1, tasks: [{ id: 'k', name: 'Descale the kettle' }], log: [] })
+    store.importJSON(other)
+    store.importJSON('{"version":1,"tasks":[],"log":[]}')
+    storage.refuse(() => false)
+    store.sync()
+    expect(store.copies()).toHaveLength(2)
+    expect(store.copies().map((c) => JSON.parse(c.text))).toContainEqual(JSON.parse(mine))
+  })
+})
+
 describe('Store data checks', () => {
   it('writes imported dates and intervals the way the app does', () => {
     const store = new Store(memory())
@@ -280,5 +331,41 @@ describe('Store data checks', () => {
     expect(store.findTask('Water 🚗', 0.95)).toBeUndefined()
     expect(store.findTask('🌱', 0.95)?.name).toBe('🌱')
     expect(store.findTask('water')?.name).toBe('Water 🌱')
+  })
+  it('gives two imported chores with the same id an id each', () => {
+    const store = new Store(memory())
+    store.importJSON(
+      JSON.stringify({
+        version: 1,
+        tasks: [{ id: 'x', name: 'Feed the cat' }, { id: 'x', name: 'Mop the floor' }, { id: 'x-2', name: 'Paint' }],
+        log: [{ taskId: 'x-2', at: '2026-10-03T10:00:00.000Z' }],
+      }),
+    )
+    expect(store.history(store.findTask('Paint')!.id)).toHaveLength(1)
+    store.deleteTask(store.findTask('Feed the cat')!.id)
+    expect(store.tasks.map((t) => t.name)).toEqual(['Mop the floor', 'Paint'])
+  })
+
+  it('removes one of two entries logged for the same day, and brings back one', () => {
+    const at = '2026-10-03T10:00:00.000Z'
+    const task = { id: 'a', name: 'Mop the floor', aliases: [], createdAt: at }
+    const storage = memory({ [STORAGE_KEY]: JSON.stringify({ version: 1, tasks: [task], log: [{ taskId: 'a', at }, { taskId: 'a', at }] }) })
+    const store = new Store(storage)
+    const undo = store.removeEntry(store.history('a')[0]!)
+    expect(new Store(storage).log).toHaveLength(1)
+    undo()
+    expect(new Store(storage).log).toHaveLength(2)
+  })
+
+  it('refuses a file with a day that does not exist, but still reads what was saved before', () => {
+    const task = { id: 'a', name: 'Mop the floor', aliases: [], createdAt: '2026-01-01T00:00:00.000Z' }
+    const text = JSON.stringify({ version: 1, tasks: [task], log: [{ taskId: 'a', at: '2026-02-30' }] })
+    const store = new Store(memory())
+    expect(() => store.importJSON(text)).toThrow('2026-02-30')
+    expect(store.tasks).toEqual([])
+
+    const saved = new Store(memory({ [STORAGE_KEY]: text }))
+    expect(saved.loadError).toBeUndefined()
+    expect(saved.tasks).toHaveLength(1)
   })
 })

@@ -1,5 +1,6 @@
-import { IDBFactory } from 'fake-indexeddb'
-import { describe, expect, it, vi } from 'vitest'
+import { IDBFactory, IDBObjectStore as FakeObjectStore } from 'fake-indexeddb'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { execute } from '../intent/execute'
 import { openStorage } from './idb'
 import { STORAGE_KEY, Store } from './store'
 
@@ -62,6 +63,11 @@ describe('openStorage', () => {
 })
 
 describe('openStorage, when things go wrong', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    Reflect.deleteProperty(globalThis, 'indexedDB')
+  })
+
   it('keeps what two tabs write at the same time', async () => {
     const factory = new IDBFactory()
     const a = new Store(await openStorage(factory, legacyStorage()))
@@ -94,6 +100,48 @@ describe('openStorage, when things go wrong', () => {
     ;(open.mock.results[0]!.value as IDBOpenDBRequest).result.close()
     store.addTask({ name: 'Mop the floor' })
     expect(await store.saved()).toBe(true)
+  })
+
+  it('opens with localStorage when the browser throws at the mere access to IndexedDB', async () => {
+    Object.defineProperty(globalThis, 'indexedDB', {
+      configurable: true,
+      get: () => {
+        throw new DOMException('denied', 'SecurityError')
+      },
+    })
+    const legacy = legacyStorage({ [STORAGE_KEY]: saved })
+    expect(await openStorage(undefined, legacy)).toBe(legacy)
+  })
+
+  it('says that a chore deleted in another tab was not logged, once it knows', async () => {
+    const factory = new IDBFactory()
+    const a = new Store(await openStorage(factory, legacyStorage({ [STORAGE_KEY]: saved })))
+    const b = new Store(await openStorage(factory, legacyStorage()))
+    a.deleteTask('t1')
+    await a.saved()
+    const reply = execute({ action: 'log', task: 'Water the plants', taskId: 't1' }, b)
+    await b.saved()
+    expect(reply.check?.()).toMatchObject({ tone: 'warn', text: expect.stringContaining('deleted in another tab') })
+    expect(b.tasks).toEqual([])
+  })
+
+  it('writes neither the import nor the copy when the browser refuses one of them', async () => {
+    const factory = new IDBFactory()
+    const store = new Store(await openStorage(factory, legacyStorage()))
+    store.addTask({ name: 'Mop the floor' })
+    await store.saved()
+    const put = FakeObjectStore.prototype.put
+    const refused = vi.spyOn(FakeObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+      // The copy goes in, then the disk is full.
+      if (key === STORAGE_KEY) throw new DOMException('full', 'QuotaExceededError')
+      return put.call(this, value, key)
+    })
+    store.importJSON('{"version":1,"tasks":[],"log":[]}')
+    expect(await store.saved()).toBe(false)
+    expect(refused).toHaveBeenCalledTimes(2)
+    const stored = new Store(await openStorage(factory, legacyStorage()))
+    expect(stored.tasks.map((t) => t.name)).toEqual(['Mop the floor'])
+    expect(stored.copies()).toEqual([])
   })
 
   it('imports and keeps the copy in one step: refused together, written together', async () => {
