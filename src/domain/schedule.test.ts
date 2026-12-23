@@ -68,4 +68,17 @@ describe('schedule', () => {
     expect(formatDate(new Date(2026, 9, 3), now)).toBe('October 3')
     expect(formatDate(new Date(2025, 11, 24), now)).toBe('December 24, 2025')
   })
+
+  it('reads the log once, not once per comparison, to sort a long board', () => {
+    let reads = 0
+    const log = Array.from({ length: 200 }, (_, i) => ({
+      get taskId() {
+        reads++
+        return `t${i % 100}`
+      },
+      at: at(2026, 9, 1 + (i % 28)),
+    }))
+    byUrgency(Array.from({ length: 100 }, (_, i) => task(`t${i}`, 5 + i)), log, now)
+    expect(reads).toBeLessThanOrEqual(400)
+  })
 })

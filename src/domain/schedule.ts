@@ -19,11 +19,21 @@ export function addDays(date: Date, days: number): Date {
   return next
 }
 
-export function lastDone(task: Task, log: LogEntry[]): Date | undefined {
-  let latest: string | undefined
-  for (const entry of log) {
-    if (entry.taskId === task.id && (!latest || entry.at > latest)) latest = entry.at
+/** Latest entry of every task, worked out once per log: the store never changes a log in place. */
+const latestByLog = new WeakMap<LogEntry[], Map<string, string>>()
+
+function latestEntries(log: LogEntry[]): Map<string, string> {
+  let latest = latestByLog.get(log)
+  if (!latest) {
+    latest = new Map()
+    for (const { taskId, at } of log) if (at > (latest.get(taskId) ?? '')) latest.set(taskId, at)
+    latestByLog.set(log, latest)
   }
+  return latest
+}
+
+export function lastDone(task: Task, log: LogEntry[]): Date | undefined {
+  const latest = latestEntries(log).get(task.id)
   return latest ? new Date(latest) : undefined
 }
 
