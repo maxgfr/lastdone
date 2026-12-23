@@ -198,7 +198,7 @@ export function Settings({ store, llm, webgpu, now, onModel, onEnableAi }: Props
       </section>
 
       <p className="settings__footer">
-        lastdone is open source ·{' '}
+        <a href="/about/">What lastdone does, and its limits</a> · lastdone is open source ·{' '}
         <a href="https://github.com/maxgfr/lastdone">github.com/maxgfr/lastdone</a>
       </p>
     </main>

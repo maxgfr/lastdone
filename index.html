@@ -3,15 +3,55 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="description" content="When did I last water the plants? Recurring chores you log in a sentence, understood by a language model running in your browser." />
     <meta name="theme-color" content="#f6c800" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0a1830" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-180.png" />
-    <title>lastdone</title>
+    <title>lastdone: chore tracker that knows when you last did it</title>
+    <meta name="description" content="When did I last water the plants? Log a chore in one sentence, see how long ago you did it and what is due next. Runs in your browser, with no account." />
+    <link rel="canonical" href="https://lastdone.maxgfr.fr/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="lastdone" />
+    <meta property="og:title" content="lastdone: chore tracker that knows when you last did it" />
+    <meta property="og:description" content="When did I last water the plants? Log a chore in one sentence, see how long ago you did it and what is due next. Runs in your browser, with no account." />
+    <meta property="og:url" content="https://lastdone.maxgfr.fr/" />
+    <meta property="og:image" content="https://lastdone.maxgfr.fr/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:locale" content="en_US" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "lastdone",
+        "url": "https://lastdone.maxgfr.fr/",
+        "description": "When did I last water the plants? Log a chore in one sentence, see how long ago you did it and what is due next. Runs in your browser, with no account.",
+        "image": "https://lastdone.maxgfr.fr/og.png",
+        "applicationCategory": "ProductivityApplication",
+        "operatingSystem": "Any",
+        "inLanguage": ["en"],
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "EUR"
+        },
+        "sameAs": "https://github.com/maxgfr/lastdone",
+        "author": {
+          "@type": "Person",
+          "name": "Maxime Golfier",
+          "url": "https://maxgfr.fr/"
+        }
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <h1>lastdone: a tracker for recurring chores</h1>
+      <p>Log a chore in one sentence, see when you last did it and what is due next. lastdone runs in your browser and needs JavaScript. <a href="/about/">Read how it works</a>.</p>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

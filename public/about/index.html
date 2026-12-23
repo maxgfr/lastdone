@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Keep track of recurring chores in one sentence with lastdone</title>
+<meta name="description" content="How lastdone remembers when you last did a chore and tells you what is due, what its small language model does on your device, how reminders work, and its limits.">
+<link rel="canonical" href="https://lastdone.maxgfr.fr/about/">
+<link rel="alternate" hreflang="en" href="https://lastdone.maxgfr.fr/about/">
+<link rel="alternate" hreflang="fr" href="https://lastdone.maxgfr.fr/about/fr/">
+<link rel="alternate" hreflang="x-default" href="https://lastdone.maxgfr.fr/about/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="lastdone">
+<meta property="og:title" content="Keep track of recurring chores in one sentence with lastdone">
+<meta property="og:description" content="How lastdone remembers when you last did a chore and tells you what is due, what its small language model does on your device, how reminders work, and its limits.">
+<meta property="og:url" content="https://lastdone.maxgfr.fr/about/">
+<meta property="og:image" content="https://lastdone.maxgfr.fr/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"lastdone","url":"https://lastdone.maxgfr.fr/","description":"How lastdone remembers when you last did a chore and tells you what is due, what its small language model does on your device, how reminders work, and its limits.","image":"https://lastdone.maxgfr.fr/og.png","applicationCategory":"ProductivityApplication","operatingSystem":"Any","inLanguage":["en"],"isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"sameAs":"https://github.com/maxgfr/lastdone","author":{"@type":"Person","name":"Maxime Golfier","url":"https://maxgfr.fr/"}}</script>
+<link rel="icon" href="../icon.svg">
+<style>
+:root{color-scheme:light dark;--accent:#7a6200;--bg:#fff;--fg:#17181c;--soft:#5a5d66;--line:#e3e4e8}
+@media (prefers-color-scheme:dark){:root{--accent:color-mix(in oklab,#7a6200 45%,#fff);--bg:#121317;--fg:#eceded;--soft:#a5a8b1;--line:#2b2d34}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:1.0625rem/1.6 system-ui,sans-serif}
+main,header,footer{max-width:42rem;margin:0 auto;padding:0 1.25rem}header{display:flex;align-items:center;gap:.75rem;padding-top:2rem}
+header img{width:2.5rem;height:2.5rem;border-radius:.5rem}header a.name{color:inherit;font-weight:600;text-decoration:none}header a.lang{margin-left:auto}
+h1{font-size:clamp(1.75rem,1.3rem + 2vw,2.5rem);line-height:1.15;letter-spacing:-.02em;margin:2.5rem 0 1rem;text-wrap:balance}
+h2{font-size:1.25rem;line-height:1.3;margin:2.5rem 0 .5rem}h3{font-size:1.0625rem;margin:1.25rem 0 .25rem}p{margin:.5rem 0;text-wrap:pretty}ul{padding-left:1.25rem}li{margin:.25rem 0}
+a{color:var(--accent);text-underline-offset:.2em}a:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:.25rem}
+a.open{display:inline-block;margin:1.25rem 0;padding:.75rem 1.25rem;border-radius:.625rem;background:var(--accent);color:var(--bg);font-weight:600;text-decoration:none}
+footer{margin-top:3rem;padding-top:1.25rem;padding-bottom:3rem;border-top:1px solid var(--line);color:var(--soft)}
+</style>
+</head>
+<body>
+<header><img src="../icon.svg" alt="" width="40" height="40"><a class="name" href="../">lastdone</a><a class="lang" hreflang="fr" lang="fr" href="fr/">En français</a></header>
+<main>
+<h1>When did I last do that?</h1>
+<p>Descaling the kettle, changing the sheets, watering the plants, cleaning the filter: these chores come back every few days or months, and nobody remembers when the last time was. lastdone keeps the date and shows what is due again.</p>
+<p>It is a small web app for one person at home. You open it for a few seconds, after doing something or when you wonder about it.</p>
+<p><a class="open" href="../">Open lastdone</a></p>
+<h2>How you use it</h2>
+<p>You type a sentence, in English or in French. “I watered the plants” records it for today. “I descaled the kettle yesterday” records it for the day before. “Remind me to water the plants every 5 days” sets the rhythm, and “When did I last change the sheets?” gives you the answer.</p>
+<p>You can also avoid typing. Each chore has a Done button, and its name opens the history, the schedule and a way to add a past date. Every change can be undone. The list is sorted by urgency, with late chores on top.</p>
+<h2>The language model, on your device</h2>
+<p>A small language model can turn your sentences into actions. It runs inside the browser, so the sentences are not sent to a service. It is optional and large: about 1 GB to download once, or 400 MB for the lighter version meant for smaller phones.</p>
+<p>Without it, simple rules understand the usual phrasings, and the buttons do everything else. If a chore is not recognised, lastdone offers to create it.</p>
+<h2>Reminders</h2>
+<p>Late chores are marked when you open the app. If you allow notifications, you get one a day while lastdone is open or installed. For a reminder that works when everything is closed, export your schedule to your calendar as an .ics file. Those events do not move when you log a chore, so export again from time to time.</p>
+<h2>Your data</h2>
+<p>Chores and their history stay in your browser. There is no account and nothing is sent anywhere. If you turn on the language model, its files are downloaded from Hugging Face. Clearing the site’s data erases your chores, so keep a JSON export, which is also the way to move them to another device.</p>
+<h2>Limits</h2>
+<ul>
+<li>There is no synchronisation: a phone and a computer keep separate lists.</li>
+<li>It is not made for sharing chores between several people.</li>
+<li>The interface is in English, although it understands sentences in French.</li>
+<li>The language model needs WebGPU: a recent Chrome or Edge, or Safari 26 and later.</li>
+</ul>
+<h2>Questions</h2>
+<h3>Do I have to download the model?</h3>
+<p>No. You can use lastdone with the buttons and simple sentences only. On mobile data, it does not start the download by itself.</p>
+<h3>Does it work offline?</h3>
+<p>Yes, once the page has been opened a first time. The model also works offline after its download.</p>
+<h3>Can a chore have no schedule?</h3>
+<p>Yes. It then simply remembers the dates, which is enough to answer “when was the last time?”.</p>
+<h3>Is it free?</h3>
+<p>Yes, and the source code is public under the MIT licence.</p>
+</main>
+<footer>
+<p><a href="https://github.com/maxgfr/lastdone">Source code on GitHub</a>. Made by <a href="https://maxgfr.fr/">Maxime Golfier</a>.</p>
+<p>Other apps: <a href="https://today.maxgfr.fr/">Today</a>, <a href="https://tick.maxgfr.fr/">tick</a>, <a href="https://nook.maxgfr.fr/">Nook</a>.</p>
+</footer>
+</body>
+</html>

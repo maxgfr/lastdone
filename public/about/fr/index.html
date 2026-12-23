@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Suivre ses tâches ménagères récurrentes avec lastdone</title>
+<meta name="description" content="Comment lastdone retient la dernière fois que vous avez fait une tâche et signale la prochaine, ce que fait son modèle de langage sur l’appareil, et ses limites.">
+<link rel="canonical" href="https://lastdone.maxgfr.fr/about/fr/">
+<link rel="alternate" hreflang="en" href="https://lastdone.maxgfr.fr/about/">
+<link rel="alternate" hreflang="fr" href="https://lastdone.maxgfr.fr/about/fr/">
+<link rel="alternate" hreflang="x-default" href="https://lastdone.maxgfr.fr/about/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="lastdone">
+<meta property="og:title" content="Suivre ses tâches ménagères récurrentes avec lastdone">
+<meta property="og:description" content="Comment lastdone retient la dernière fois que vous avez fait une tâche et signale la prochaine, ce que fait son modèle de langage sur l’appareil, et ses limites.">
+<meta property="og:url" content="https://lastdone.maxgfr.fr/about/fr/">
+<meta property="og:image" content="https://lastdone.maxgfr.fr/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="fr_FR">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"lastdone","url":"https://lastdone.maxgfr.fr/","description":"Comment lastdone retient la dernière fois que vous avez fait une tâche et signale la prochaine, ce que fait son modèle de langage sur l’appareil, et ses limites.","image":"https://lastdone.maxgfr.fr/og.png","applicationCategory":"ProductivityApplication","operatingSystem":"Any","inLanguage":["en"],"isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"sameAs":"https://github.com/maxgfr/lastdone","author":{"@type":"Person","name":"Maxime Golfier","url":"https://maxgfr.fr/"}}</script>
+<link rel="icon" href="../../icon.svg">
+<style>
+:root{color-scheme:light dark;--accent:#7a6200;--bg:#fff;--fg:#17181c;--soft:#5a5d66;--line:#e3e4e8}
+@media (prefers-color-scheme:dark){:root{--accent:color-mix(in oklab,#7a6200 45%,#fff);--bg:#121317;--fg:#eceded;--soft:#a5a8b1;--line:#2b2d34}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:1.0625rem/1.6 system-ui,sans-serif}
+main,header,footer{max-width:42rem;margin:0 auto;padding:0 1.25rem}header{display:flex;align-items:center;gap:.75rem;padding-top:2rem}
+header img{width:2.5rem;height:2.5rem;border-radius:.5rem}header a.name{color:inherit;font-weight:600;text-decoration:none}header a.lang{margin-left:auto}
+h1{font-size:clamp(1.75rem,1.3rem + 2vw,2.5rem);line-height:1.15;letter-spacing:-.02em;margin:2.5rem 0 1rem;text-wrap:balance}
+h2{font-size:1.25rem;line-height:1.3;margin:2.5rem 0 .5rem}h3{font-size:1.0625rem;margin:1.25rem 0 .25rem}p{margin:.5rem 0;text-wrap:pretty}ul{padding-left:1.25rem}li{margin:.25rem 0}
+a{color:var(--accent);text-underline-offset:.2em}a:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:.25rem}
+a.open{display:inline-block;margin:1.25rem 0;padding:.75rem 1.25rem;border-radius:.625rem;background:var(--accent);color:var(--bg);font-weight:600;text-decoration:none}
+footer{margin-top:3rem;padding-top:1.25rem;padding-bottom:3rem;border-top:1px solid var(--line);color:var(--soft)}
+</style>
+</head>
+<body>
+<header><img src="../../icon.svg" alt="" width="40" height="40"><a class="name" href="../../">lastdone</a><a class="lang" hreflang="en" lang="en" href="../">In English</a></header>
+<main>
+<h1>C’était quand, la dernière fois ?</h1>
+<p>Détartrer la bouilloire, changer les draps, arroser les plantes, nettoyer le filtre : ces tâches reviennent tous les quelques jours ou tous les quelques mois, et personne ne se souvient de la dernière fois. lastdone garde la date et montre ce qui est de nouveau à faire.</p>
+<p>C’est une petite application web pour une personne, chez elle. On l’ouvre quelques secondes, après avoir fait quelque chose ou quand on se pose la question.</p>
+<p><a class="open" href="../../">Ouvrir lastdone</a></p>
+<h2>Comment on s’en sert</h2>
+<p>Vous tapez une phrase, en français ou en anglais. « J’ai arrosé les plantes » l’enregistre pour aujourd’hui. « J’ai détartré la bouilloire avant-hier » l’enregistre au bon jour. Vous pouvez aussi demander un rappel tous les cinq jours, ou la date de la dernière fois.</p>
+<p>On peut aussi ne rien taper. Chaque tâche a un bouton « Done », et son nom ouvre l’historique, le rythme et l’ajout d’une date passée. Toute modification peut s’annuler. La liste est triée par urgence, les retards en premier.</p>
+<h2>Le modèle de langage, sur votre appareil</h2>
+<p>Un petit modèle de langage peut transformer vos phrases en actions. Il tourne dans le navigateur : vos phrases ne partent vers aucun service. Il est facultatif, et lourd : environ 1 Go à télécharger une fois, ou 400 Mo pour la version légère destinée aux téléphones plus modestes.</p>
+<p>Sans lui, des règles simples comprennent les tournures courantes, et les boutons font le reste. Si une tâche n’est pas reconnue, lastdone propose de la créer.</p>
+<h2>Les rappels</h2>
+<p>Les tâches en retard sont signalées à l’ouverture. Si vous autorisez les notifications, vous en recevez une par jour tant que lastdone est ouvert ou installé. Pour un rappel qui marche même quand tout est fermé, exportez votre planning vers votre agenda dans un fichier .ics. Ces événements ne bougent pas quand vous notez une tâche : refaites l’export de temps en temps.</p>
+<h2>Vos données</h2>
+<p>Les tâches et leur historique restent dans votre navigateur. Il n’y a pas de compte et rien n’est envoyé. Si vous activez le modèle de langage, ses fichiers sont téléchargés depuis Hugging Face. Effacer les données du site efface vos tâches : gardez un export JSON, qui sert aussi à les transférer sur un autre appareil.</p>
+<h2>Ses limites</h2>
+<ul>
+<li>Il n’y a pas de synchronisation : le téléphone et l’ordinateur ont chacun leur liste.</li>
+<li>L’application n’est pas faite pour répartir les tâches entre plusieurs personnes.</li>
+<li>L’interface est en anglais, même si elle comprend les phrases en français.</li>
+<li>Le modèle de langage demande WebGPU : Chrome ou Edge récent, ou Safari 26 et suivants.</li>
+</ul>
+<h2>Questions</h2>
+<h3>Faut-il télécharger le modèle ?</h3>
+<p>Non. Les boutons et les phrases simples suffisent. Sur une connexion mobile, le téléchargement ne démarre pas tout seul.</p>
+<h3>Est-ce que ça marche hors connexion ?</h3>
+<p>Oui, une fois la page ouverte une première fois. Le modèle fonctionne aussi hors connexion après son téléchargement.</p>
+<h3>Une tâche peut-elle ne pas avoir de rythme ?</h3>
+<p>Oui. Elle garde alors seulement les dates, ce qui suffit pour savoir quand était la dernière fois.</p>
+<h3>Est-ce gratuit ?</h3>
+<p>Oui, et le code source est public, sous licence MIT.</p>
+</main>
+<footer>
+<p><a href="https://github.com/maxgfr/lastdone">Code source sur GitHub</a>. Fait par <a href="https://maxgfr.fr/">Maxime Golfier</a>.</p>
+<p>Autres apps : <a href="https://today.maxgfr.fr/">Today</a>, <a href="https://tick.maxgfr.fr/">tick</a>, <a href="https://nook.maxgfr.fr/">Nook</a>.</p>
+</footer>
+</body>
+</html>

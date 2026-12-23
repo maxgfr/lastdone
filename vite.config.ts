@@ -34,9 +34,9 @@ export default defineConfig({
         // App shell only: model weights live in WebLLM's own Cache Storage.
         globPatterns: ['**/*.{js,css,html,svg,webmanifest}', '**/*-latin-*.woff2', '**/*-latin-ext-*.woff2'],
         // WebLLM's runtime (~6 MB, main thread and worker) is cached on first use, not on install.
-        // move.html copies the data of the former address: it always comes from the network.
-        globIgnores: ['**/lib-*.js', '**/worker-*.js', 'notification-click.js', 'move.html'],
-        navigateFallbackDenylist: [/^\/move\.html/],
+        // move.html copies the data of the former address, and search engines read the others: they always come from the network.
+        globIgnores: ['**/lib-*.js', '**/worker-*.js', 'notification-click.js', 'move.html', 'about/**'],
+        navigateFallbackDenylist: [/^\/move\.html/, /^\/about(\/|$)/, /^\/(robots\.txt|sitemap\.xml|og\.png)$/],
         runtimeCaching: [
           {
             urlPattern: /\/assets\/(lib|worker)-[\w-]+\.js$/,
