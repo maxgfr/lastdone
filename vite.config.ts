@@ -8,8 +8,9 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
-      includeAssets: ['icon.svg'],
+      // The new version waits until the user takes it, so old and new files never mix.
+      registerType: 'prompt',
+      includeAssets: ['icon.svg', 'icon-180.png'],
       manifest: {
         name: 'lastdone',
         short_name: 'lastdone',
@@ -26,10 +27,13 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // A first visit can use the caches right away, and be offline for the next one.
+        clientsClaim: true,
+        importScripts: ['notification-click.js'],
         // App shell only: model weights live in WebLLM's own Cache Storage.
         globPatterns: ['**/*.{js,css,html,svg,webmanifest}', '**/*-latin-*.woff2', '**/*-latin-ext-*.woff2'],
         // WebLLM's runtime (~6 MB, main thread and worker) is cached on first use, not on install.
-        globIgnores: ['**/lib-*.js', '**/worker-*.js'],
+        globIgnores: ['**/lib-*.js', '**/worker-*.js', 'notification-click.js'],
         runtimeCaching: [
           {
             urlPattern: /\/assets\/(lib|worker)-[\w-]+\.js$/,
