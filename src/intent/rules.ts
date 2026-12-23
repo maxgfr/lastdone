@@ -13,8 +13,8 @@ const NUMBER_WORDS: Record<string, number> = {
   onze: 11, eleven: 11, douze: 12, twelve: 12, quinze: 15, fifteen: 15, vingt: 20, twenty: 20,
   trente: 30, thirty: 30,
 }
-const NUM = `(\\d{1,4}|${Object.keys(NUMBER_WORDS).join('|')})`
-const toNumber = (word: string) => (/^\d+$/.test(word) ? Number(word) : (NUMBER_WORDS[word.toLowerCase()] ?? 1))
+const NUM = `(\\d{1,4}(?:[.,]\\d{1,2})?|${Object.keys(NUMBER_WORDS).join('|')})`
+const toNumber = (word: string) => (/^\d/.test(word) ? Number(word.replace(',', '.')) : (NUMBER_WORDS[word.toLowerCase()] ?? 1))
 
 const UNIT_DAYS: [RegExp, number][] = [
   [/^(jours?|days?)$/i, 1],
@@ -42,7 +42,7 @@ function clean(text: string): string {
   return text
     .replace(/[’`]/g, "'")
     .replace(re(`${L}(s'il te pla[iî]t|s'il vous pla[iî]t|stp|svp|please|pls)${R}`), '')
-    .replace(/[?!.,;]+/g, ' ')
+    .replace(/[?!;]+|(?<!\d)[.,]+|[.,]+(?!\d)/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
 }
@@ -56,7 +56,7 @@ export function extractDate(text: string, now = new Date()): { rest: string; dat
     [re(`${L}(aujourd'hui|ce matin|ce midi|cet apr[eè]s-midi|ce soir|today|this (morning|afternoon|evening)|tonight)${R}`), () => today],
     [re(`${L}il y a ${NUM} ${UNIT}${R}|${L}${NUM} ${UNIT} ago${R}`), (m) => {
       const [n, unit] = m[1] ? [m[1], m[2]!] : [m[3]!, m[4]!]
-      return addDays(today, -toNumber(n) * unitDays(unit))
+      return addDays(today, -Math.round(toNumber(n) * unitDays(unit)))
     }],
     [re(`${L}(?:le |on )?(\\d{1,2})(?:er)? ${MONTH}(?: (\\d{4}))?${R}|${L}(?:on )?${MONTH} (\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?${R}`), (m) => {
       const [day, month, year] = m[1] ? [m[1], m[2]!, m[3]] : [m[5]!, m[4]!, m[6]]
@@ -109,7 +109,7 @@ export function extractInterval(text: string): { rest: string; intervalDays?: nu
     const match = pattern.exec(text)
     if (!match) continue
     const rest = (text.slice(0, match.index) + text.slice(match.index + match[0].length)).replace(/\s+/g, ' ').trim()
-    return { rest, intervalDays: Math.max(1, toDays(match)) }
+    return { rest, intervalDays: Math.max(1, Math.round(toDays(match))) }
   }
   return { rest: text }
 }
@@ -133,12 +133,18 @@ const QUERY = [
   re(`^(?:when was )?the last time (?:i|we) (.+)$`),
   re(`^how long (?:since|has it been since) (?:i|we) (?:last )?(.+)$`),
   re(`^(?:derni[eè]re fois|last time|last) ?:? (.+)$`),
+  re(`^(?:did|have) (?:i|we) (?:already |ever )?(.+)$`),
+  re(`^(?:est-ce que (?:j'ai|on a)|ai-je|a-t-on) (?:d[ée]j[àa] )?(.+)$`),
   re(`^quand (.+)$`),
 ]
 const CREATE = re(
   `^(?:rappelle[- ]moi|rappelle[rz]?|remind me|ajoute[rz]?|cr[ée]e[rz]?|create|add|track|suivre|suis|nouvelle t[aâ]che|new task|change[rz]?|modifie[rz]?|passe[rz]?|mets?|set|il faut|je dois|i need|i have|i must)(?: (?:la |une )?t[aâ]che| (?:a )?task| ?:)?(?: (?:de |d'|to |que |qu'))? ?(.+)$`,
 )
 const NOT_A_LOG = re(`^(?:need|want|have to|must|should|will|gonna|going to)${R}`)
+/** "I forgot to…", "I still haven't…", "… pas fait": the opposite of a log. */
+const NOT_DONE = re(
+  `^(?:\\S+ )?(?:didn't|did not|haven't|hadn't|have not|not|never|forgot|forgotten|pas|jamais|oubli[ée])${R}|${L}(?:not|never|pas|jamais)$`,
+)
 const LOG = [
   re(`^(?:j'ai |j'viens d(?:e |')|je viens d(?:e |')|on a |nous avons |i've |i have |i just |just |i )(?:(?:fini|termin[ée]) (?:de |d')|finished |done )?(.+)$`),
   re(`^(?:fait|faite|done|termin[ée]|fini|ok) ?:? (.+)$`),
@@ -170,7 +176,10 @@ export function parseRules(input: string, now = new Date()): Intent | undefined 
   const { rest: withoutDate, date } = extractDate(text, now)
   for (const pattern of LOG) {
     if ((match = pattern.exec(withoutDate)) && !NOT_A_LOG.test(match[1]!)) {
+      if (NOT_DONE.test(match[1]!)) return undefined
       const task = trimTask(match[1]!)
+      // "J'ai arrosé les plantes ?" asks.
+      if (task && /\?\s*$/.test(input)) return { action: 'query', task }
       if (task) return { action: 'log', task, ...(date ? { date: formatDay(date) } : {}) }
     }
   }

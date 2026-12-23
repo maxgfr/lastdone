@@ -105,3 +105,38 @@ describe('dates that look like recurrences', () => {
     expect(parseRules('water the plants once a week', now)).toEqual({ action: 'create', task: 'water the plants', intervalDays: 7 })
   })
 })
+
+describe('sentences that are not a log', () => {
+  it.each([
+    'I forgot to water the plants',
+    'I never watered the plants',
+    "I haven't watered the plants",
+    "I still haven't watered the plants",
+    'I did not water the plants',
+    "j'ai pas arrosé les plantes",
+    "j'ai encore pas arrosé les plantes",
+    "j'ai oublié d'arroser les plantes",
+    'arroser les plantes pas fait',
+  ])('%s: nothing is logged', (text) => {
+    expect(parseRules(text, now)).toBeUndefined()
+  })
+
+  it.each([
+    ['I watered the plants?', 'watered the plants'],
+    ["J'ai arrosé les plantes ?", 'arrosé les plantes'],
+    ['Did I water the plants?', 'water the plants'],
+    ["Est-ce que j'ai arrosé les plantes ?", 'arrosé les plantes'],
+  ])('%s asks', (text, task) => {
+    expect(parseRules(text, now)).toEqual({ action: 'query', task })
+  })
+})
+
+describe('decimals', () => {
+  it.each([
+    ['water the plants every 2.5 days', 3],
+    ['arroser les plantes tous les 1,5 jours', 2],
+    ['water the plants every 1.5 weeks', 11],
+  ])('%s', (text, intervalDays) => {
+    expect(parseRules(text, now)).toMatchObject({ action: 'create', intervalDays })
+  })
+})
