@@ -15,7 +15,7 @@ vi.mock('@mlc-ai/web-llm', () => ({
     }),
 }))
 
-const { LlmEngine, MODELS, isModelCached } = await import('./engine')
+const { LlmEngine, MODELS, isModelCached, mayDownloadUnasked } = await import('./engine')
 const [big, small] = [MODELS[0].id, MODELS[1].id]
 const workers: unknown[] = []
 
@@ -91,5 +91,28 @@ describe('isModelCached', () => {
   it('asks WebLLM once its cache exists', async () => {
     vi.stubGlobal('caches', { has: async (name: string) => name === 'webllm/model' })
     expect(await isModelCached(big)).toBe(true)
+  })
+})
+
+describe('mayDownloadUnasked', () => {
+  const on = (navigator: object, pointer: 'coarse' | 'fine') => {
+    vi.stubGlobal('navigator', navigator)
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === `(pointer: ${pointer})` }))
+    return mayDownloadUnasked()
+  }
+
+  it('waits for a tap on an iPhone, which cannot say that it is on mobile data', () => {
+    expect(on({ maxTouchPoints: 5 }, 'coarse')).toBe(false)
+  })
+
+  it('waits for a tap on mobile data or with data saver on', () => {
+    expect(on({ maxTouchPoints: 5, connection: { type: 'cellular' } }, 'coarse')).toBe(false)
+    expect(on({ maxTouchPoints: 0, connection: { saveData: true } }, 'fine')).toBe(false)
+  })
+
+  it('starts on a computer, a touch screen included, and on a phone known to be on Wi-Fi', () => {
+    expect(on({ maxTouchPoints: 0, connection: {} }, 'fine')).toBe(true)
+    expect(on({ maxTouchPoints: 10 }, 'fine')).toBe(true)
+    expect(on({ maxTouchPoints: 5, connection: { type: 'wifi' } }, 'coarse')).toBe(true)
   })
 })

@@ -5,7 +5,7 @@ import { NOT_SAVED, STORAGE_KEY, Store, type LogEntry, type Task, type TaskPatch
 import { addChore, editChore, execute, undoAll, type Reply } from './intent/execute'
 import { parseRules } from './intent/rules'
 import type { Intent } from './intent/schema'
-import { DEFAULT_MODEL, LlmEngine, MODELS, hasWebGPU, isModelCached, onMeteredConnection, type ModelId } from './llm/engine'
+import { DEFAULT_MODEL, LlmEngine, MODELS, hasWebGPU, isModelCached, mayDownloadUnasked, type ModelId } from './llm/engine'
 import { Chat, type Answer } from './ui/Chat'
 import { Settings } from './ui/Settings'
 import { TaskList } from './ui/TaskList'
@@ -174,7 +174,7 @@ export function App({ onUpdate }: Props) {
         if (engine.ready) {
           intent = await engine.interpret(text, store.tasks, store.log)
           if (intent) source = 'model'
-        } else if (webgpu && llm.status === 'idle' && !onMeteredConnection()) {
+        } else if (webgpu && llm.status === 'idle' && mayDownloadUnasked()) {
           // First sentence starts the download; the rules answer meanwhile.
           void engine.load()
         }

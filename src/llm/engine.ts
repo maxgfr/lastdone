@@ -38,6 +38,18 @@ export function onMeteredConnection(): boolean {
   return connection?.type === 'cellular' || connection?.saveData === true
 }
 
+/**
+ * May the first sentence start the download by itself? Only when the connection is known not to be
+ * metered. Safari has no Network Information API, so a phone or tablet that cannot say what it is on
+ * waits for a tap; a computer is taken to be on a fixed line.
+ */
+export function mayDownloadUnasked(): boolean {
+  if (onMeteredConnection()) return false
+  const type = (navigator as Navigator & { connection?: { type?: string } }).connection?.type
+  if (type !== undefined) return true
+  return !(navigator.maxTouchPoints > 1 && matchMedia('(pointer: coarse)').matches)
+}
+
 export async function isModelCached(modelId: ModelId): Promise<boolean> {
   try {
     // WebLLM's own cache: without it no model was ever downloaded, and WebLLM itself (6 MB) can wait.
