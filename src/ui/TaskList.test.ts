@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { Task } from '../domain/store'
-import { schedulePatch } from './TaskList'
+import type { LogEntry, Task } from '../domain/store'
+import { passKey, schedulePatch } from './TaskList'
 
 const task: Task = { id: 'p', name: 'Water the plants', aliases: [], intervalDays: 5, createdAt: '2026-01-01T00:00:00Z' }
 
@@ -20,5 +20,21 @@ describe('schedulePatch', () => {
 
   it('ignores a name edited back to the same value', () => {
     expect(schedulePatch(task, { name: ' Water the plants ' })).toEqual({})
+  })
+})
+
+describe('passKey', () => {
+  const pass = (at: string): LogEntry => ({ taskId: 'p', at })
+
+  it('does not carry a removal to confirm over to a pass logged meanwhile', () => {
+    const shown = [pass('2026-01-02T09:00:00Z'), pass('2026-01-01T09:00:00Z')]
+    const asked = passKey(shown[0]!, 0)
+    const later = [pass('2026-01-05T09:00:00Z'), ...shown]
+    expect(later.map(passKey)).not.toContain(asked)
+  })
+
+  it('tells two passes at the same time apart', () => {
+    const twice = [pass('2026-01-02T09:00:00Z'), pass('2026-01-02T09:00:00Z')]
+    expect(new Set(twice.map(passKey)).size).toBe(2)
   })
 })

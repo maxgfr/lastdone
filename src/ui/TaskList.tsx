@@ -104,12 +104,18 @@ export function schedulePatch(task: Task, draft: ScheduleDraft): TaskPatch {
   return patch
 }
 
+/**
+ * One line of the history. Two passes can share a time, so the rank is part of it; the rank alone
+ * would point at another pass as soon as one is logged above.
+ */
+export const passKey = (entry: LogEntry, rank: number) => `${entry.at} ${rank}`
+
 type RowActions = Pick<Props, 'store' | 'now' | 'onDone' | 'onDelete' | 'onRemoveEntry' | 'onEdit'>
 
 function History({ task, store, now, onDone, onDelete, onRemoveEntry, onEdit }: RowActions & { task: Task }) {
   const entries = store.history(task.id)
   const history = useRef<HTMLElement>(null)
-  const [confirming, setConfirming] = useState<number | undefined>()
+  const [confirming, setConfirming] = useState<string | undefined>()
   const [showAll, setShowAll] = useState(false)
   const [draft, setDraft] = useState<ScheduleDraft>({})
   const every = draft.every ?? (task.intervalDays ? String(task.intervalDays) : '')
@@ -143,18 +149,19 @@ function History({ task, store, now, onDone, onDelete, onRemoveEntry, onEdit }: 
           <ol className="history">
             {shown.map((entry, i) => {
               const at = new Date(entry.at)
+              const key = passKey(entry, i)
               return (
-                <li key={`${entry.at} ${i}`} className="history__row">
+                <li key={key} className="history__row">
                   <span className="history__date">
                     {at.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(at.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) })}
                   </span>
                   <span className="history__ago">{relativeDay(at, now)}</span>
-                  {confirming === i ? (
+                  {confirming === key ? (
                     <button type="button" className="text-button text-button--danger" onClick={() => { onRemoveEntry(task, entry); setConfirming(undefined); history.current?.focus() }}>
                       Confirm remove
                     </button>
                   ) : (
-                    <button type="button" className="text-button" onClick={() => setConfirming(i)}>
+                    <button type="button" className="text-button" onClick={() => setConfirming(key)}>
                       Remove
                     </button>
                   )}
