@@ -1,5 +1,5 @@
 // Loaded by the generated service worker: a tap on a reminder brings lastdone to the front.
-// Other sites share this origin, so only a window of this one will do.
+// Only a window inside this worker's own scope will do.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
   const home = self.registration.scope

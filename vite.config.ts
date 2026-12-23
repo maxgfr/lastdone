@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
-  base: '/lastdone/',
+  base: '/',
   plugins: [
     react(),
     VitePWA({
@@ -19,8 +19,9 @@ export default defineConfig({
         theme_color: '#f6c800',
         background_color: '#fbf7e8',
         display: 'standalone',
-        start_url: '/lastdone/',
-        scope: '/lastdone/',
+        id: '/',
+        start_url: '/',
+        scope: '/',
         icons: [
           { src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
           { src: 'icon-maskable.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'maskable' },
@@ -33,7 +34,9 @@ export default defineConfig({
         // App shell only: model weights live in WebLLM's own Cache Storage.
         globPatterns: ['**/*.{js,css,html,svg,webmanifest}', '**/*-latin-*.woff2', '**/*-latin-ext-*.woff2'],
         // WebLLM's runtime (~6 MB, main thread and worker) is cached on first use, not on install.
-        globIgnores: ['**/lib-*.js', '**/worker-*.js', 'notification-click.js'],
+        // move.html copies the data of the former address: it always comes from the network.
+        globIgnores: ['**/lib-*.js', '**/worker-*.js', 'notification-click.js', 'move.html'],
+        navigateFallbackDenylist: [/^\/move\.html/],
         runtimeCaching: [
           {
             urlPattern: /\/assets\/(lib|worker)-[\w-]+\.js$/,

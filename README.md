@@ -2,7 +2,7 @@
 
 When did I last water the plants? lastdone keeps track of recurring chores and tells you when each one is due again. You talk to it in plain sentences, and a small language model running in your browser turns each sentence into an action. There is no backend, no account and no API key: your data stays on your device.
 
-**App:** https://maxgfr.github.io/lastdone/
+**App:** https://lastdone.maxgfr.fr/
 
 ![lastdone on desktop: chores ranked by due date like a departure board, the overdue one in red, the next one highlighted in yellow](docs/screenshot-desktop.png)
 
@@ -55,7 +55,7 @@ Requires Node 24 and pnpm.
 
 ```sh
 pnpm install
-pnpm dev        # http://localhost:5173/lastdone/
+pnpm dev        # http://localhost:5173/
 pnpm test       # Vitest
 pnpm typecheck
 pnpm build      # static site in dist/

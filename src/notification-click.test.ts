@@ -4,10 +4,9 @@ import source from '../public/notification-click.js?raw'
 type Handler = (event: { notification: { close: () => void }; waitUntil: (work: Promise<unknown>) => void }) => void
 
 /** Taps a notification with these pages open on the origin; returns what came to the front. */
-async function tap(urls: string[]) {
+async function tap(urls: string[], scope = 'https://lastdone.maxgfr.fr/') {
   let handler: Handler | undefined
   let front = ''
-  const scope = 'https://maxgfr.github.io/lastdone/'
   new Function('self', source)({
     registration: { scope },
     addEventListener: (_: string, listener: Handler) => (handler = listener),
@@ -23,8 +22,14 @@ async function tap(urls: string[]) {
 }
 
 describe('a tap on a reminder', () => {
-  it('brings the open window to the front, never another site of the same origin', async () => {
-    expect(await tap(['https://maxgfr.github.io/tok/', 'https://maxgfr.github.io/lastdone/'])).toBe('focus https://maxgfr.github.io/lastdone/')
-    expect(await tap(['https://maxgfr.github.io/tok/'])).toBe('open https://maxgfr.github.io/lastdone/')
+  it('brings the open window to the front, or opens one', async () => {
+    expect(await tap(['https://lastdone.maxgfr.fr/'])).toBe('focus https://lastdone.maxgfr.fr/')
+    expect(await tap([])).toBe('open https://lastdone.maxgfr.fr/')
+  })
+
+  it('never picks another site of the same origin when served from a folder', async () => {
+    const folder = 'https://example.com/lastdone/'
+    expect(await tap(['https://example.com/tok/', folder], folder)).toBe(`focus ${folder}`)
+    expect(await tap(['https://example.com/tok/'], folder)).toBe(`open ${folder}`)
   })
 })

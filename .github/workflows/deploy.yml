@@ -39,7 +39,6 @@ jobs:
       - name: Test
         run: pnpm test
 
-      # vite.config.ts sets base: '/lastdone/'
       - name: Build
         run: pnpm build
 

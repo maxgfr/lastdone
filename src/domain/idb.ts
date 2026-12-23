@@ -1,7 +1,7 @@
 import { COPY_PREFIX, STORAGE_KEY, copyKey, type KeyValue } from './store'
 
-// maxgfr.github.io serves many apps from one origin, so they all share one localStorage quota
-// (about 5 MB). The chore history grows without bound, so it lives in IndexedDB, under a database
+// localStorage holds about 5 MB for the whole origin, and the first address of this app shared it
+// with other apps. The chore history grows without bound, so it lives in IndexedDB, under a database
 // named after the app, and only small settings stay in localStorage.
 
 export const DB_NAME = 'lastdone-data'

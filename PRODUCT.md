@@ -20,7 +20,7 @@ A language model runs inside the browser (WebLLM on WebGPU) and only translates 
 
 ## Operating Context
 
-- Installed as a PWA from https://maxgfr.github.io/lastdone/ or used in a tab.
+- Installed as a PWA from https://lastdone.maxgfr.fr/ or used in a tab.
 - First use of the model downloads about 1 GB (Qwen2.5 1.5B) or about 400 MB (0.5B), then it is cached. Never downloaded automatically on a metered connection.
 - Without WebGPU, or while the model loads, a rule-based FR/EN parser answers and every task keeps a one-tap "Done" button.
 - Reminders: overdue badge on open, browser notifications while the app is open or installed, `.ics` export that must be re-exported after logging.
