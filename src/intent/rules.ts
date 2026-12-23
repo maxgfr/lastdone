@@ -140,10 +140,13 @@ const QUERY = [
 const CREATE = re(
   `^(?:rappelle[- ]moi|rappelle[rz]?|remind me|ajoute[rz]?|cr[ée]e[rz]?|create|add|track|suivre|suis|nouvelle t[aâ]che|new task|change[rz]?|modifie[rz]?|passe[rz]?|mets?|set|il faut|je dois|i need|i have|i must)(?: (?:la |une )?t[aâ]che| (?:a )?task| ?:)?(?: (?:de |d'|to |que |qu'))? ?(.+)$`,
 )
-const NOT_A_LOG = re(`^(?:need|want|have to|must|should|will|gonna|going to)${R}`)
+/** "I have to…", "I will…", "j'ai à…": still to do. */
+const NOT_A_LOG = re(
+  `^(?:need|want|remember|have to|had to|got to|to|must|should|shall|will|would|could|can|may|might|plan|hope|gonna|going to|am|[àa] \\S+(?:er|ir|re))${R}|^(?:i |we |on |je )(?:need|want|have to|must|should|shall|will|would|could|can|may|might|plan|hope|am|dois|vais|veux|doit|va)${R}|^(?:i|we)'(?:m|re|ll|d)${R}`,
+)
 /** "I forgot to…", "I still haven't…", "… pas fait": the opposite of a log. */
 const NOT_DONE = re(
-  `^(?:\\S+ )?(?:didn't|did not|haven't|hadn't|have not|not|never|forgot|forgotten|pas|jamais|oubli[ée])${R}|${L}(?:not|never|pas|jamais)$`,
+  `^(?:\\S+ ){0,2}(?:\\S+n't|did not|have not|not|never|forgot|forgotten|almost|nearly|tried|pas|jamais|oubli[ée]|failli|voulu|essay[ée])${R}|${L}(?:not|never|pas|jamais)$`,
 )
 const LOG = [
   re(`^(?:j'ai |j'viens d(?:e |')|je viens d(?:e |')|on a |nous avons |i've |i have |i just |just |i )(?:(?:fini|termin[ée]) (?:de |d')|finished |done )?(.+)$`),
@@ -187,7 +190,10 @@ export function parseRules(input: string, now = new Date()): Intent | undefined 
     const task = trimTask(match[1]!)
     if (task) return { action: 'create', task }
   }
-  // A bare phrase with a day ("arrosé les plantes hier") is a log.
-  if (date && withoutDate) return { action: 'log', task: trimTask(withoutDate), date: formatDay(date) }
+  // A bare phrase with a day ("arrosé les plantes hier") is a log, unless it asks or is still to do.
+  if (date && withoutDate && !NOT_A_LOG.test(withoutDate) && !NOT_DONE.test(withoutDate)) {
+    const task = trimTask(withoutDate)
+    return /\?\s*$/.test(input) ? { action: 'query', task } : { action: 'log', task, date: formatDay(date) }
+  }
   return undefined
 }

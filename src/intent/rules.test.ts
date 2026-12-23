@@ -131,6 +131,30 @@ describe('sentences that are not a log', () => {
   })
 })
 
+describe('chores still to do', () => {
+  it.each([
+    'I have to water the plants',
+    'I had to water the plants',
+    'I will water the plants today',
+    "I'll water the plants today",
+    "I'm going to water the plants today",
+    'I almost watered the plants',
+    'Watered the plants yesterday?',
+    "J'ai à arroser les plantes",
+    "J'ai failli arroser les plantes",
+    "Je vais arroser les plantes aujourd'hui",
+  ])('%s: nothing is logged', (text) => {
+    expect(parseRules(text, now)?.action).not.toBe('log')
+  })
+
+  it.each(['I have watered the plants', "I've just watered the plants", 'Watered the plants yesterday', "J'ai arrosé les plantes hier"])(
+    '%s: still a log',
+    (text) => {
+      expect(parseRules(text, now)?.action).toBe('log')
+    },
+  )
+})
+
 describe('decimals', () => {
   it.each([
     ['water the plants every 2.5 days', 3],
