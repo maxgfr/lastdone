@@ -40,6 +40,8 @@ export function onMeteredConnection(): boolean {
 
 export async function isModelCached(modelId: ModelId): Promise<boolean> {
   try {
+    // WebLLM's own cache: without it no model was ever downloaded, and WebLLM itself (6 MB) can wait.
+    if (!(await caches.has('webllm/model'))) return false
     const { hasModelInCache } = await import('@mlc-ai/web-llm')
     return await hasModelInCache(modelId)
   } catch {

@@ -3,8 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // A fake WebLLM whose first load stays pending until the test releases it.
 const created: { modelId: string; release: () => void }[] = []
 const reloads: string[] = []
+const hasModelInCache = vi.fn(async () => true)
 vi.mock('@mlc-ai/web-llm', () => ({
-  hasModelInCache: async () => false,
+  hasModelInCache: () => hasModelInCache(),
   CreateWebWorkerMLCEngine: (_worker: unknown, modelId: string) =>
     new Promise((resolve) => {
       created.push({
@@ -14,7 +15,7 @@ vi.mock('@mlc-ai/web-llm', () => ({
     }),
 }))
 
-const { LlmEngine, MODELS } = await import('./engine')
+const { LlmEngine, MODELS, isModelCached } = await import('./engine')
 const [big, small] = [MODELS[0].id, MODELS[1].id]
 const workers: unknown[] = []
 
@@ -77,5 +78,18 @@ describe('LlmEngine', () => {
     const engine = new LlmEngine(big)
     expect(await engine.load()).toBe(false)
     expect(engine.getSnapshot().status).toBe('unsupported')
+  })
+})
+
+describe('isModelCached', () => {
+  it('does not fetch WebLLM (6 MB) for someone who never turned the AI on', async () => {
+    vi.stubGlobal('caches', { has: async () => false })
+    expect(await isModelCached(big)).toBe(false)
+    expect(hasModelInCache).not.toHaveBeenCalled()
+  })
+
+  it('asks WebLLM once its cache exists', async () => {
+    vi.stubGlobal('caches', { has: async (name: string) => name === 'webllm/model' })
+    expect(await isModelCached(big)).toBe(true)
   })
 })
