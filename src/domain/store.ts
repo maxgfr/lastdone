@@ -1,4 +1,5 @@
 // Text normalisation and fuzzy matching for task names (FR/EN).
+import { MAX_INTERVAL, parseDay } from '../intent/schema'
 
 const STOPWORDS = new Set([
   'le', 'la', 'les', 'l', 'de', 'du', 'des', 'd', 'un', 'une', 'mes', 'mon', 'ma', 'tes', 'ton', 'ta',
@@ -8,14 +9,14 @@ const STOPWORDS = new Set([
 
 const SUFFIXES = ['ees', 'ing', 'ee', 'er', 'ed', 'e']
 
-/** Lowercase, strip accents and punctuation, collapse whitespace. */
+/** Lowercase, strip accents and punctuation (emoji stay: they can be the whole name), collapse whitespace. */
 export function normalize(text: string): string {
   return text
     .normalize('NFD')
     .replace(/\p{Diacritic}/gu, '')
     .toLowerCase()
     .replace(/[’']/g, ' ')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/[^\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]+/gu, ' ')
     .trim()
 }
 
@@ -57,6 +58,9 @@ function sameToken(a: string, b: string): boolean {
   return Math.min(a.length, b.length) >= 4 && editDistance(a, b) <= 1
 }
 
+/** Highest score of a query holding a word the label does not have. */
+const PARTIAL = 0.69
+
 /**
  * Similarity between a query and a task label, in [0, 1].
  * A query whose tokens all appear in the label ("les plantes" vs "arroser les plantes") scores high;
@@ -69,7 +73,8 @@ export function similarity(query: string, label: string): number {
   if (q.length === 0 || l.length === 0) return 0
   const common = q.filter((t) => l.some((u) => sameToken(t, u))).length
   if (common === q.length) return 0.7 + 0.3 * (common / l.length)
-  return common / Math.max(q.length, l.length)
+  // Some words are unknown: always below the score of a query the label covers entirely.
+  return Math.min(PARTIAL, common / Math.max(q.length, l.length))
 }
 
 /** Turns a past-tense phrase ("arrosé les plantes", "watered the plants") into a task name. */
@@ -128,9 +133,25 @@ export interface KeyValue {
   getItem(key: string): string | null
   /** Asynchronous backends return a promise; a rejection means the value was not stored. */
   setItem(key: string, value: string): void | Promise<void>
+  keys?(): string[]
+  /** True when data made while the main storage was unavailable has just been set aside. */
+  setAside?: boolean
+  /**
+   * Writes what `change` returns for the value stored right now, in one step no other tab can
+   * come between. Rejects, writing nothing, when `change` throws or the browser refuses.
+   */
+  update?(key: string, change: (current: string | null) => Record<string, string>): Promise<void>
+}
+
+/** Data set aside before an import replaced it, or because it could not be read. */
+export interface Copy {
+  key: string
+  text: string
+  savedAt: Date
 }
 
 export const STORAGE_KEY = 'lastdone:data'
+export const COPY_PREFIX = `${STORAGE_KEY}:backup-`
 export const NOT_SAVED = 'This browser refused to save (its storage may be full), so the change only lasts until you close the tab.'
 const SCHEMA_VERSION = 1
 
@@ -149,6 +170,8 @@ function browserStorage(): KeyValue | undefined {
   }
 }
 
+const cleanInterval = (days: number) => Math.min(MAX_INTERVAL, Math.max(1, Math.round(days)))
+
 function isValidDate(value: unknown): value is string {
   return typeof value === 'string' && !Number.isNaN(Date.parse(value))
 }
@@ -160,7 +183,7 @@ export function parseData(raw: unknown): Data {
   if (version !== SCHEMA_VERSION) throw new Error(`Unsupported data version: ${String(version)}.`)
   if (!Array.isArray(tasks) || !Array.isArray(log)) throw new Error('Invalid format: “tasks” and “log” are expected.')
   const parsedTasks = tasks.map((t, i): Task => {
-    const task = t as Record<string, unknown>
+    const task = (t ?? {}) as Record<string, unknown>
     if (typeof task.id !== 'string' || typeof task.name !== 'string' || !task.name.trim()) {
       throw new Error(`Task #${i + 1} is invalid.`)
     }
@@ -172,54 +195,80 @@ export function parseData(raw: unknown): Data {
       id: task.id,
       name: task.name,
       aliases: Array.isArray(task.aliases) ? task.aliases.filter((a): a is string => typeof a === 'string') : [],
-      ...(interval !== undefined ? { intervalDays: interval } : {}),
+      ...(interval !== undefined ? { intervalDays: cleanInterval(interval) } : {}),
       createdAt: isValidDate(task.createdAt) ? task.createdAt : new Date(0).toISOString(),
     }
   })
   const ids = new Set(parsedTasks.map((t) => t.id))
   const parsedLog = log.map((e, i): LogEntry => {
-    const entry = e as Record<string, unknown>
+    const entry = (e ?? {}) as Record<string, unknown>
     if (typeof entry.taskId !== 'string' || !ids.has(entry.taskId) || !isValidDate(entry.at)) {
       throw new Error(`Log entry #${i + 1} is invalid.`)
     }
-    return { taskId: entry.taskId, at: entry.at }
+    // Entries are compared as text, so every date has to be written the same way.
+    return { taskId: entry.taskId, at: (parseDay(entry.at) ?? new Date(entry.at)).toISOString() }
   })
   return { version: SCHEMA_VERSION, tasks: parsedTasks, log: parsedLog }
+}
+
+/** Reads an export. Throws when the text is not one. */
+export function parseExport(text: string): Data {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    throw new Error('The file is not valid JSON.')
+  }
+  return parseData(raw)
+}
+
+interface Change {
+  /** Must give the same result when applied twice: a change can meet data that already holds it. */
+  apply: (data: Data) => Data
+  /** Set aside what was there before. */
+  keepCopy?: boolean
 }
 
 export class Store {
   private data: Data
   private listeners = new Set<() => void>()
+  /** What storage held when this tab last read or wrote it. */
+  private stored: { raw: string | null; data: Data }
+  /** Changes made here that storage does not hold yet. */
+  private unsaved: Change[] = []
   /** Set when stored data could not be read; the raw value is kept under a backup key. */
   readonly loadError?: string
 
-  constructor(private storage: KeyValue | undefined = browserStorage()) {
-    const { data, error } = this.load()
+  constructor(
+    private storage: KeyValue | undefined = browserStorage(),
+    /** Called after each write, to tell the other tabs. */
+    private onWritten?: () => void,
+  ) {
+    const { raw, data, error } = this.load()
     this.data = data
+    this.stored = { raw, data }
     if (error) this.loadError = error
   }
 
-  private load(): { data: Data; error?: string } {
+  private load(): { raw: string | null; data: Data; error?: string } {
     let raw: string | null = null
     try {
       raw = this.storage?.getItem(STORAGE_KEY) ?? null
-      if (raw === null) return { data: empty() }
-      return { data: parseData(JSON.parse(raw)) }
+      if (raw === null) return { raw, data: empty() }
+      return { raw, data: parseData(JSON.parse(raw)) }
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err)
-      if (raw !== null) this.write(`${STORAGE_KEY}:backup-${Date.now()}`, raw)
-      return { data: empty(), error }
+      // Until the next change the unreadable value stays in place, so each start meets it again.
+      if (raw !== null && !this.copies().some((c) => c.text === raw)) this.writeCopy(raw)
+      return { raw, data: empty(), error }
     }
   }
 
-  private write(key: string, value: string): boolean {
+  private writeCopy(raw: string) {
     try {
-      const pending = this.storage?.setItem(key, value)
-      this.pending = pending ? pending.then(() => true, () => false) : Promise.resolve(true)
-      return true
+      void this.storage?.setItem(`${COPY_PREFIX}${Date.now()}`, raw)?.catch(() => undefined)
     } catch {
-      this.pending = Promise.resolve(false)
-      return false
+      // Refused: the original is still under its own key.
     }
   }
 
@@ -228,15 +277,107 @@ export class Store {
   /** False when the browser refused the write synchronously (quota, private mode). */
   lastSaveOk = true
 
+  /** True while a change made in this tab is not in storage. */
+  notSaved = false
+
   /** Resolves to whether the last change actually reached storage, asynchronous backends included. */
   saved(): Promise<boolean> {
     return this.pending
   }
 
-  private commit(next: Data) {
-    this.data = next
-    this.lastSaveOk = this.write(STORAGE_KEY, JSON.stringify(next))
+  /** Copies set aside, newest first. */
+  copies(): Copy[] {
+    const storage = this.storage as (KeyValue & Partial<Storage>) | undefined
+    if (!storage) return []
+    const keys =
+      typeof storage.keys === 'function' ? storage.keys() : Array.from({ length: storage.length ?? 0 }, (_, i) => storage.key?.(i) ?? '')
+    return keys
+      .filter((key) => key.startsWith(COPY_PREFIX))
+      .map((key) => ({ key, text: storage.getItem(key) ?? '', savedAt: new Date(Number(key.slice(COPY_PREFIX.length))) }))
+      .sort((a, b) => b.savedAt.getTime() - a.savedAt.getTime())
+  }
+
+  /** Puts the unsaved changes on top of what is stored now, which another tab may have changed. */
+  private merge(raw: string | null): { entries: Record<string, string>; settle: () => void } {
+    const elsewhere = raw !== null && raw !== this.stored.raw
+    let data = elsewhere ? parseData(JSON.parse(raw)) : this.stored.data
+    const entries: Record<string, string> = {}
+    const changes = [...this.unsaved]
+    for (const { apply, keepCopy } of changes) {
+      if (keepCopy && data.tasks.length) {
+        const text = JSON.stringify(data)
+        if (!this.copies().some((c) => c.text === text)) entries[`${COPY_PREFIX}${Date.now()}`] = text
+      }
+      data = apply(data)
+    }
+    if (changes.length) entries[STORAGE_KEY] = JSON.stringify(data)
+    return {
+      entries,
+      settle: () => {
+        this.unsaved = this.unsaved.filter((change) => !changes.includes(change))
+        this.stored = { raw: entries[STORAGE_KEY] ?? raw, data }
+        if (changes.length) this.onWritten?.()
+        if (elsewhere) this.data = this.unsaved.reduce((d, change) => change.apply(d), data)
+        this.setNotSaved(false, elsewhere)
+      },
+    }
+  }
+
+  private setNotSaved(notSaved: boolean, changed = false) {
+    if (notSaved === this.notSaved && !changed) return
+    this.notSaved = notSaved
+    this.notify()
+  }
+
+  private notify() {
     for (const listener of this.listeners) listener()
+  }
+
+  /** Writes the unsaved changes, and takes in what other tabs wrote. Also the way to try again. */
+  sync = () => {
+    const storage = this.storage
+    this.lastSaveOk = true
+    try {
+      if (!storage) throw new Error('No storage')
+      let settle = () => {}
+      let written: Promise<unknown> | undefined
+      const change = (raw: string | null) => {
+        const merged = this.merge(raw)
+        settle = merged.settle
+        return merged.entries
+      }
+      if (typeof storage.update === 'function') written = storage.update(STORAGE_KEY, change)
+      else {
+        const writes = Object.entries(change(storage.getItem(STORAGE_KEY))).map(([key, value]) => storage.setItem(key, value))
+        if (writes.some(Boolean)) written = Promise.all(writes)
+      }
+      if (!written) {
+        this.pending = Promise.resolve(true)
+        settle()
+        return
+      }
+      this.pending = written.then(
+        () => {
+          settle()
+          return true
+        },
+        () => {
+          this.setNotSaved(this.unsaved.length > 0)
+          return false
+        },
+      )
+    } catch {
+      this.lastSaveOk = false
+      this.pending = Promise.resolve(false)
+      this.setNotSaved(this.unsaved.length > 0)
+    }
+  }
+
+  private commit(apply: Change['apply'], keepCopy = false) {
+    this.data = apply(this.data)
+    this.unsaved.push({ apply, keepCopy })
+    this.sync()
+    this.notify()
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -266,45 +407,59 @@ export class Store {
       id: newId(),
       name,
       aliases: (input.aliases ?? []).map((a) => a.trim()).filter(Boolean),
-      ...(input.intervalDays ? { intervalDays: input.intervalDays } : {}),
+      ...(input.intervalDays ? { intervalDays: cleanInterval(input.intervalDays) } : {}),
       createdAt: now.toISOString(),
     }
-    this.commit({ ...this.data, tasks: [...this.data.tasks, task] })
+    this.restoreTask(task, [])
     return task
   }
 
+  /** Puts a deleted task back with its history. */
+  restoreTask(task: Task, entries: LogEntry[]) {
+    this.commit((data) =>
+      data.tasks.some((t) => t.id === task.id) ? data : { ...data, tasks: [...data.tasks, task], log: [...data.log, ...entries] },
+    )
+  }
+
   updateTask(id: string, patch: { name?: string; intervalDays?: number | null; aliases?: string[] }): Task {
-    const current = this.getTask(id)
-    if (!current) throw new Error('Task not found.')
-    const next: Task = { ...current }
-    if (patch.name !== undefined && patch.name.trim()) next.name = patch.name.trim()
-    if (patch.aliases) next.aliases = patch.aliases
-    if (patch.intervalDays === null) delete next.intervalDays
-    else if (patch.intervalDays !== undefined) next.intervalDays = patch.intervalDays
-    this.commit({ ...this.data, tasks: this.data.tasks.map((t) => (t.id === id ? next : t)) })
-    return next
+    const found = this.getTask(id)
+    if (!found) throw new Error('Task not found.')
+    const patched = (current: Task): Task => {
+      const next: Task = { ...current }
+      if (patch.name !== undefined && patch.name.trim()) next.name = patch.name.trim()
+      if (patch.aliases) next.aliases = patch.aliases
+      if (patch.intervalDays === null) delete next.intervalDays
+      else if (patch.intervalDays !== undefined) next.intervalDays = cleanInterval(patch.intervalDays)
+      return next
+    }
+    this.commit((data) => ({ ...data, tasks: data.tasks.map((t) => (t.id === id ? patched(t) : t)) }))
+    return this.getTask(id) ?? patched(found)
   }
 
   deleteTask(id: string) {
-    this.commit({
-      ...this.data,
-      tasks: this.data.tasks.filter((t) => t.id !== id),
-      log: this.data.log.filter((e) => e.taskId !== id),
-    })
+    this.commit((data) => ({
+      ...data,
+      tasks: data.tasks.filter((t) => t.id !== id),
+      log: data.log.filter((e) => e.taskId !== id),
+    }))
   }
 
+  /** Logs a task once per instant: the same past day given twice is one entry. */
   logDone(taskId: string, at = new Date()): LogEntry {
     if (!this.getTask(taskId)) throw new Error('Task not found.')
     const entry: LogEntry = { taskId, at: at.toISOString() }
-    this.commit({ ...this.data, log: [...this.data.log, entry] })
+    this.commit((data) =>
+      // The task may be gone by now, deleted in another tab.
+      !data.tasks.some((t) => t.id === taskId) || data.log.some((e) => e.taskId === taskId && e.at === entry.at)
+        ? data
+        : { ...data, log: [...data.log, entry] },
+    )
     return entry
   }
 
   /** Removes one log entry (undo of a mistaken "Fait"). */
   removeEntry(entry: LogEntry) {
-    const index = this.data.log.findIndex((e) => e.taskId === entry.taskId && e.at === entry.at)
-    if (index === -1) return
-    this.commit({ ...this.data, log: this.data.log.filter((_, i) => i !== index) })
+    this.commit((data) => ({ ...data, log: data.log.filter((e) => e.taskId !== entry.taskId || e.at !== entry.at) }))
   }
 
   /** Entries for one task, newest first. */
@@ -326,14 +481,12 @@ export class Store {
     return JSON.stringify(this.data, null, 2)
   }
 
-  /** Replaces all data with the content of an export. Throws without touching anything if invalid. */
+  /**
+   * Replaces all data with the content of an export, after setting the current data aside.
+   * Throws without touching anything if invalid.
+   */
   importJSON(text: string) {
-    let raw: unknown
-    try {
-      raw = JSON.parse(text)
-    } catch {
-      throw new Error('The file is not valid JSON.')
-    }
-    this.commit(parseData(raw))
+    const data = parseExport(text)
+    this.commit(() => data, true)
   }
 }

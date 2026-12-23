@@ -123,3 +123,36 @@ describe('execute with a task id', () => {
     expect(store.tasks.map((t) => t.id)).toEqual([a.id])
   })
 })
+
+describe('undo', () => {
+  it.each<[string, Intent, boolean?]>([
+    ['a log', { action: 'log', task: 'plantes' }],
+    ['a new schedule', { action: 'create', task: 'arroser', intervalDays: 3 }],
+    ['a rename', { action: 'update', task: 'plantes', newName: 'Jardin' }],
+    ['a new chore', { action: 'create', task: 'vidange' }],
+    ['a deletion, history included', { action: 'delete', task: 'plantes' }, true],
+  ])('takes back %s', (_, intent, confirmed) => {
+    const { store } = setup()
+    const before = store.getSnapshot()
+    const reply = execute(intent, store, now, { confirmed: confirmed ?? false })
+    expect(store.getSnapshot()).not.toEqual(before)
+    reply.undo!()
+    expect(store.getSnapshot()).toEqual(before)
+  })
+
+  it('leaves an entry that was already there', () => {
+    const { store } = setup()
+    execute({ action: 'log', task: 'plantes', date: '2026-10-11' }, store, now)
+    expect(execute({ action: 'log', task: 'plantes', date: '2026-10-11' }, store, now).undo).toBeUndefined()
+  })
+})
+
+describe('neighbouring chores', () => {
+  it('adds a chore rather than changing the schedule of one with a shorter name', () => {
+    const store = new Store(memory())
+    const kettle = store.addTask({ name: 'Descale the kettle', intervalDays: 30 })
+    execute({ action: 'create', task: 'descale the big kettle', intervalDays: 3 }, store, now)
+    expect(store.getTask(kettle.id)?.intervalDays).toBe(30)
+    expect(store.tasks).toHaveLength(2)
+  })
+})

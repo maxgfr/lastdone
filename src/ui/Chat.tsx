@@ -14,8 +14,10 @@ interface Props {
   busy: boolean
   llm: EngineState
   webgpu?: boolean
-  onSubmit: (text: string) => Promise<void>
+  /** Resolves to whether the sentence was understood. */
+  onSubmit: (text: string) => Promise<boolean>
   onAccept: (intents: Intent[]) => void
+  onUndo: () => void
   onDismiss: () => void
   onEnableAi: () => void
 }
@@ -52,7 +54,7 @@ function ModelLine({ llm, webgpu, onEnableAi }: Pick<Props, 'llm' | 'webgpu' | '
   }
 }
 
-export function Chat({ answer, busy, llm, webgpu, onSubmit, onAccept, onDismiss, onEnableAi }: Props) {
+export function Chat({ answer, busy, llm, webgpu, onSubmit, onAccept, onUndo, onDismiss, onEnableAi }: Props) {
   const [text, setText] = useState('')
   const input = useRef<HTMLInputElement>(null)
   const loading = llm.status === 'loading' || llm.status === 'checking'
@@ -61,8 +63,8 @@ export function Chat({ answer, busy, llm, webgpu, onSubmit, onAccept, onDismiss,
     event.preventDefault()
     const sentence = text.trim()
     if (!sentence || busy) return
-    await onSubmit(sentence)
-    setText('')
+    // Kept when it was not understood, or when the user typed on meanwhile.
+    if (await onSubmit(sentence)) setText((current) => (current.trim() === sentence ? '' : current))
     input.current?.focus()
   }
 
@@ -77,12 +79,15 @@ export function Chat({ answer, busy, llm, webgpu, onSubmit, onAccept, onDismiss,
         <div className="answer" aria-live="polite">
           {answer && (
             <div className={`answer__body answer__body--${answer.reply.tone}`}>
-              <p className="answer__text">{answer.reply.text}</p>
+              <p className="answer__text" dir="auto">{answer.reply.text}</p>
               <div className="answer__actions">
                 {answer.reply.suggestion && (
                   <button type="button" className="button button--primary" onClick={() => onAccept(answer.reply.suggestion!.intents)}>
                     {answer.reply.suggestion.label}
                   </button>
+                )}
+                {answer.reply.undo && (
+                  <button type="button" className="answer__undo" onClick={onUndo}>Undo</button>
                 )}
                 <button type="button" className="answer__close" onClick={onDismiss} aria-label="Dismiss">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" /></svg>
@@ -98,6 +103,7 @@ export function Chat({ answer, busy, llm, webgpu, onSubmit, onAccept, onDismiss,
             ref={input}
             id="sentence"
             className="composer__input"
+            dir="auto"
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder="I watered the plants…"

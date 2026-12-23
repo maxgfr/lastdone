@@ -1,5 +1,6 @@
 import { useRef, useState, useSyncExternalStore, type ChangeEvent } from 'react'
-import { NOT_SAVED, type Store } from '../domain/store'
+import { NOT_SAVED, parseExport, type Copy, type Store } from '../domain/store'
+import { formatDay } from '../intent/schema'
 import { MODELS, onMeteredConnection, type EngineState, type ModelId } from '../llm/engine'
 import { buildIcs } from './ics'
 
@@ -21,7 +22,16 @@ function download(name: string, type: string, content: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-const stamp = (now: Date) => now.toISOString().slice(0, 10)
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+const summary = (data: { tasks: unknown[]; log: unknown[] }) => `${count(data.tasks.length, 'chore', 'chores')} and ${count(data.log.length, 'entry', 'entries')}`
+
+function describeCopy({ text }: Copy): string | undefined {
+  try {
+    return summary(parseExport(text))
+  } catch {
+    return undefined
+  }
+}
 
 function notificationState(): NotificationPermission | 'unsupported' {
   return 'Notification' in window ? Notification.permission : 'unsupported'
@@ -33,29 +43,43 @@ export function Settings({ store, llm, webgpu, now, onModel, onEnableAi }: Props
   const [permission, setPermission] = useState(notificationState)
   const [confirmImport, setConfirmImport] = useState<string | undefined>()
   const file = useRef<HTMLInputElement>(null)
+  const copies = store.copies()
   const scheduled = data.tasks.filter((t) => t.intervalDays).length
+
+  const refuse = (err: unknown) => {
+    setConfirmImport(undefined)
+    setMessage({ tone: 'warn', text: `Nothing was imported: ${err instanceof Error ? err.message : String(err)}` })
+  }
+
+  const askImport = (text: string) => {
+    parseExport(text)
+    setConfirmImport(text)
+    setMessage(undefined)
+  }
 
   const onFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const chosen = event.target.files?.[0]
     event.target.value = ''
     if (!chosen) return
-    setConfirmImport(await chosen.text())
-    setMessage(undefined)
+    try {
+      askImport(await chosen.text())
+    } catch (err) {
+      refuse(err)
+    }
   }
 
   const runImport = async () => {
     if (!confirmImport) return
     try {
       store.importJSON(confirmImport)
-      const imported = `Imported ${store.tasks.length} chores and ${store.log.length} entries.`
+      const imported = `Imported ${summary(store.getSnapshot())}.`
       setConfirmImport(undefined)
       if (await store.saved()) setMessage({ tone: 'ok', text: imported })
       else setMessage({ tone: 'warn', text: `${imported} ${NOT_SAVED}` })
       return
     } catch (err) {
-      setMessage({ tone: 'warn', text: `Nothing was imported: ${err instanceof Error ? err.message : String(err)}` })
+      refuse(err)
     }
-    setConfirmImport(undefined)
   }
 
   const askPermission = async () => {
@@ -123,7 +147,7 @@ export function Settings({ store, llm, webgpu, now, onModel, onEnableAi }: Props
           type="button"
           className="button"
           disabled={scheduled === 0}
-          onClick={() => download(`lastdone-${stamp(now)}.ics`, 'text/calendar', buildIcs(data.tasks, data.log, now))}
+          onClick={() => download(`lastdone-${formatDay(now)}.ics`, 'text/calendar', buildIcs(data.tasks, data.log, now))}
         >
           Export {scheduled} {scheduled === 1 ? 'chore' : 'chores'} to calendar (.ics)
         </button>
@@ -132,18 +156,19 @@ export function Settings({ store, llm, webgpu, now, onModel, onEnableAi }: Props
       <section className="settings__section" aria-labelledby="s-data">
         <h3 id="s-data">Your data</h3>
         <p className="settings__text">
-          {data.tasks.length} chores and {data.log.length} entries, stored only in this browser. Clearing site data erases them, so keep an export.
+          {summary(data)}, stored only in this browser. Clearing site data erases them, so keep an export.
         </p>
         <div className="settings__row">
-          <button type="button" className="button" onClick={() => download(`lastdone-${stamp(now)}.json`, 'application/json', store.exportJSON())}>
+          <button type="button" className="button" onClick={() => download(`lastdone-${formatDay(now)}.json`, 'application/json', store.exportJSON())}>
             Export JSON
           </button>
           <button type="button" className="button" onClick={() => file.current?.click()}>Import JSON…</button>
-          <input ref={file} type="file" accept="application/json,.json" className="visually-hidden" tabIndex={-1} onChange={onFile} />
+          <input ref={file} type="file" accept="application/json,.json" className="visually-hidden" tabIndex={-1} aria-label="Import a lastdone export" onChange={onFile} />
         </div>
         {confirmImport && (
           <div className="settings__confirm" role="alert">
             <p>Importing replaces everything on this device with the file’s content.</p>
+            <p>It holds {summary(parseExport(confirmImport))}.{data.tasks.length > 0 && ' What you have now is kept as a copy below.'}</p>
             <div className="settings__row">
               <button type="button" className="button button--danger" onClick={runImport}>Replace my data</button>
               <button type="button" className="text-button" onClick={() => setConfirmImport(undefined)}>Cancel</button>
@@ -151,6 +176,25 @@ export function Settings({ store, llm, webgpu, now, onModel, onEnableAi }: Props
           </div>
         )}
         {message && <p className={`settings__note settings__note--${message.tone}`} role="status">{message.text}</p>}
+        {copies.length > 0 && (
+          <>
+            <h4 className="settings__sub">Copies kept in this browser</h4>
+            <p className="settings__text">Set aside before an import, or because the data could not be read.</p>
+            <ul className="copies">
+              {copies.map((copy) => {
+                const content = describeCopy(copy)
+                const when = copy.savedAt.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })
+                return (
+                  <li key={copy.key} className="settings__row">
+                    <span>{when} · {content ?? 'unreadable'}</span>
+                    {content && <button type="button" className="text-button" aria-label={`Restore the copy of ${when}`} onClick={() => askImport(copy.text)}>Restore</button>}
+                    <button type="button" className="text-button" aria-label={`Download the copy of ${when}`} onClick={() => download(`lastdone-copy-${formatDay(copy.savedAt)}.json`, 'application/json', copy.text)}>Download</button>
+                  </li>
+                )
+              })}
+            </ul>
+          </>
+        )}
       </section>
 
       <p className="settings__footer">

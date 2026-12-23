@@ -32,6 +32,9 @@ export const intentJsonSchema = {
   additionalProperties: false,
 } as const
 
+/** Longest schedule, in days (a century): a longer one has no real due date. */
+export const MAX_INTERVAL = 36_500
+
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/
 
 /** YYYY-MM-DD → local Date at noon, or undefined if not a real calendar day. */
@@ -59,7 +62,7 @@ export function toIntent(raw: unknown): Intent | undefined {
   const intent: Intent = { action, task }
   if (typeof value.date === 'string' && parseDay(value.date)) intent.date = value.date
   const interval = value.intervalDays
-  if (typeof interval === 'number' && Number.isInteger(interval) && interval >= 1 && interval <= 3650) {
+  if (typeof interval === 'number' && Number.isInteger(interval) && interval >= 1 && interval <= MAX_INTERVAL) {
     intent.intervalDays = interval
   }
   if (typeof value.newName === 'string' && value.newName.trim()) intent.newName = value.newName.trim()

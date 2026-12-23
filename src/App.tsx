@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { byUrgency, status } from './domain/schedule'
-import { openStorage } from './domain/idb'
-import { NOT_SAVED, Store } from './domain/store'
+import { byUrgency, formatDate, status } from './domain/schedule'
+import { keepStorage, openStorage } from './domain/idb'
+import { NOT_SAVED, STORAGE_KEY, Store, type LogEntry, type Task } from './domain/store'
 import { execute, type Reply } from './intent/execute'
 import { parseRules } from './intent/rules'
 import type { Intent } from './intent/schema'
@@ -30,7 +30,17 @@ function writeSetting(key: string, value: string) {
 }
 
 const savedModel = readSetting(MODEL_KEY)
-const store = new Store(await openStorage())
+// Two tabs, or a tab and the installed app: each tells the others when it has written.
+const tabs = 'BroadcastChannel' in window ? new BroadcastChannel(STORAGE_KEY) : undefined
+const storage = await openStorage()
+let askedToKeep = false
+const store = new Store(storage, () => {
+  tabs?.postMessage('written')
+  // Once there is something to lose, and once per visit: some browsers ask the user.
+  if (!askedToKeep) void keepStorage()
+  askedToKeep = true
+})
+if (tabs) tabs.onmessage = store.sync
 const engine = new LlmEngine(MODELS.some((m) => m.id === savedModel) ? (savedModel as ModelId) : DEFAULT_MODEL)
 
 /** Ticks every minute so relative dates and statuses roll over (midnight included). */
@@ -71,7 +81,7 @@ function useOverdueReminders(now: Date) {
     const body = due.map((t) => t.name).join(', ')
     const show = async () => {
       const registration = await navigator.serviceWorker?.getRegistration()
-      const options = { body, icon: `${import.meta.env.BASE_URL}icon.svg`, tag: 'lastdone-overdue' }
+      const options = { body, icon: `${import.meta.env.BASE_URL}icon-180.png`, tag: 'lastdone-overdue' }
       if (registration) await registration.showNotification(title, options)
       else new Notification(title, options)
     }
@@ -84,14 +94,31 @@ function useOverdueReminders(now: Date) {
   }, [data, now])
 }
 
-export function App() {
+function startNotice(): Answer | undefined {
+  if (store.loadError) {
+    return { reply: { tone: 'warn', text: `Saved data could not be read (${store.loadError}). A backup copy was kept in this browser. You can download it from Settings.` } }
+  }
+  if (storage?.setAside) {
+    return { reply: { tone: 'warn', text: 'Chores saved while this browser’s main storage was unavailable were kept as a copy. You can restore it from Settings.' } }
+  }
+  if ('indexedDB' in window && typeof storage?.update !== 'function' && !store.tasks.length) {
+    return { reply: { tone: 'warn', text: 'This browser could not open its main storage. If chores are missing, they have not been deleted: close the other lastdone tabs and reload.' } }
+  }
+  return undefined
+}
+
+interface Props {
+  /** Set when a new version is ready: loads it. */
+  onUpdate?: () => void
+}
+
+export function App({ onUpdate }: Props) {
   const data = useSyncExternalStore(store.subscribe, store.getSnapshot)
   const llm = useSyncExternalStore(engine.subscribe, engine.getSnapshot)
   const now = useNow()
   const [view, setView] = useState<'board' | 'settings'>('board')
-  const [answer, setAnswer] = useState<Answer | undefined>(
-    store.loadError ? { reply: { tone: 'warn', text: `Saved data could not be read (${store.loadError}). A backup copy was kept in this browser.` } } : undefined,
-  )
+  const notSaved = useSyncExternalStore(store.subscribe, () => store.notSaved)
+  const [answer, setAnswer] = useState<Answer | undefined>(startNotice)
   const [busy, setBusy] = useState(false)
   const [webgpu, setWebgpu] = useState<boolean | undefined>(undefined)
   const settingsButton = useRef<HTMLButtonElement>(null)
@@ -114,22 +141,21 @@ export function App() {
   const run = useCallback(
     (intents: Intent[], source: Answer['source'], confirmed = false): Reply => {
       let reply: Reply = { tone: 'info', text: '' }
-      for (const intent of intents) reply = execute(intent, store, new Date(), { confirmed })
-      const notSaved = (r: Reply): Reply => ({ ...r, tone: 'warn', text: `${r.text} ${NOT_SAVED}` })
-      if (!store.lastSaveOk) reply = notSaved(reply)
+      const undos: (() => void)[] = []
+      for (const intent of intents) {
+        reply = execute(intent, store, new Date(), { confirmed })
+        if (reply.undo) undos.unshift(reply.undo)
+      }
+      // "Create it and log it" is one tap, so it is one undo.
+      if (undos.length) reply = { ...reply, undo: () => undos.forEach((undo) => undo()) }
       setAnswer({ reply, source })
-      const shown = reply
-      // IndexedDB reports a refused write (storage full) only once the transaction ends.
-      void store.saved().then((ok) => {
-        if (!ok && store.lastSaveOk) setAnswer((current) => (current?.reply === shown ? { reply: notSaved(shown), source } : current))
-      })
       return reply
     },
     [],
   )
 
   const submit = useCallback(
-    async (text: string) => {
+    async (text: string): Promise<boolean> => {
       setBusy(true)
       try {
         let intent: Intent | undefined
@@ -142,7 +168,9 @@ export function App() {
           void engine.load()
         }
         intent ??= parseRules(text)
-        run([intent ?? { action: 'unknown', task: '' }], source)
+        intent ??= { action: 'unknown', task: '' }
+        run([intent], source)
+        return intent.action !== 'unknown'
       } finally {
         setBusy(false)
       }
@@ -157,6 +185,19 @@ export function App() {
     const date = day ? `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}` : undefined
     run([{ action: 'log', task: task.name, taskId, ...(date ? { date } : {}) }], 'tap')
   }, [run])
+
+  const removeEntry = useCallback((task: Task, entry: LogEntry) => {
+    store.removeEntry(entry)
+    setAnswer({
+      reply: { tone: 'ok', text: `Removed from “${task.name}”: ${formatDate(new Date(entry.at))}.`, undo: () => store.getTask(task.id) && store.logDone(task.id, new Date(entry.at)) },
+      source: 'tap',
+    })
+  }, [])
+
+  const undo = useCallback(() => {
+    answer?.reply.undo?.()
+    setAnswer({ reply: { tone: 'info', text: 'Undone.' }, source: 'tap' })
+  }, [answer])
 
   const chooseModel = useCallback((modelId: ModelId) => {
     writeSetting(MODEL_KEY, modelId)
@@ -204,6 +245,18 @@ export function App() {
             {overdue === 1 ? '1 chore overdue' : `${overdue} chores overdue`}
           </p>
         )}
+        {notSaved && (
+          <p className="masthead__notice" role="alert">
+            {NOT_SAVED}
+            <button type="button" onClick={store.sync}>Try again</button>
+          </p>
+        )}
+        {onUpdate && (
+          <p className="masthead__notice" role="status">
+            A new version of lastdone is ready.
+            <button type="button" onClick={onUpdate}>Update</button>
+          </p>
+        )}
       </header>
 
       {view === 'board' ? (
@@ -215,6 +268,8 @@ export function App() {
               log={data.log}
               now={now}
               onDone={markDone}
+              onDelete={(task) => run([{ action: 'delete', task: task.name, taskId: task.id }], 'tap', true)}
+              onRemoveEntry={removeEntry}
               onExample={(text) => void submit(text)}
             />
           </main>
@@ -225,6 +280,7 @@ export function App() {
             webgpu={webgpu}
             onSubmit={submit}
             onAccept={(intents) => run(intents, 'tap', true)}
+            onUndo={undo}
             onDismiss={() => setAnswer(undefined)}
             onEnableAi={() => void engine.load()}
           />

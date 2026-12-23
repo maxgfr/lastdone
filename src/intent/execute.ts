@@ -8,6 +8,8 @@ export interface Reply {
   tone: 'ok' | 'info' | 'warn'
   /** A follow-up the user can accept in one tap (create an unknown task, confirm a deletion). */
   suggestion?: { label: string; intents: Intent[] }
+  /** Takes the change back. Absent when nothing changed. */
+  undo?: () => void
 }
 
 export function formatInterval(days: number): string {
@@ -32,6 +34,9 @@ export function describeDue(task: Task, store: Store, now: Date): string | undef
   return `Next: ${relativeDay(due, now)} (${formatDate(due, now)}).`
 }
 
+const putBack = (store: Store, { id, name, aliases, intervalDays = null }: Omit<Task, 'intervalDays'> & { intervalDays?: number | null }) =>
+  void (store.getTask(id) && store.updateTask(id, { name, aliases, intervalDays }))
+
 function unknownTask(intent: Intent): Reply {
   const name = toTaskName(intent.task)
   const intents: Intent[] = [{ action: 'create', task: name }]
@@ -47,7 +52,10 @@ function unknownTask(intent: Intent): Reply {
 }
 
 export function execute(intent: Intent, store: Store, now = new Date(), options: { confirmed?: boolean } = {}): Reply {
-  const task = intent.taskId ? store.getTask(intent.taskId) : intent.task ? store.findTask(intent.task) : undefined
+  // A sentence with a word the chore does not have ("the big kettle") names another chore: better
+  // to add it than to change the schedule of its neighbour.
+  const threshold = intent.action === 'create' ? 0.7 : undefined
+  const task = intent.taskId ? store.getTask(intent.taskId) : intent.task ? store.findTask(intent.task, threshold) : undefined
 
   switch (intent.action) {
     case 'log': {
@@ -55,10 +63,12 @@ export function execute(intent: Intent, store: Store, now = new Date(), options:
       const day = intent.date ? parseDay(intent.date) : undefined
       const at = day && daysBetween(now, day) !== 0 ? day : now
       if (at > now) return { tone: 'warn', text: 'That date is in the future, so nothing was logged.' }
-      store.logDone(task.id, at)
+      const before = store.log.length
+      const entry = store.logDone(task.id, at)
+      const undo = store.log.length > before ? { undo: () => store.removeEntry(entry) } : {}
       const when = daysBetween(now, at) === 0 ? 'today' : `${relativeDay(at, now)}, on ${formatDate(at, now)}`
       const due = describeDue(task, store, now)
-      return { tone: 'ok', text: `Logged: “${task.name}” done ${when}.${due ? ` ${due}` : ''}` }
+      return { tone: 'ok', text: `Logged: “${task.name}” done ${when}.${due ? ` ${due}` : ''}`, ...undo }
     }
 
     case 'query': {
@@ -78,15 +88,15 @@ export function execute(intent: Intent, store: Store, now = new Date(), options:
         if (!intent.intervalDays || intent.intervalDays === task.intervalDays) {
           return { tone: 'info', text: `“${task.name}” already exists.` }
         }
-        store.updateTask(task.id, { intervalDays: intent.intervalDays })
-        return { tone: 'ok', text: `“${task.name}” is now ${formatInterval(intent.intervalDays)}.` }
+        const updated = store.updateTask(task.id, { intervalDays: intent.intervalDays })
+        return { tone: 'ok', text: `“${task.name}” is now ${formatInterval(updated.intervalDays!)}.`, undo: () => putBack(store, task) }
       }
       const created = store.addTask({
         name: toTaskName(intent.task),
         ...(intent.intervalDays ? { intervalDays: intent.intervalDays } : {}),
       })
       const every = created.intervalDays ? `, ${formatInterval(created.intervalDays)}` : ''
-      return { tone: 'ok', text: `New task “${created.name}”${every}.` }
+      return { tone: 'ok', text: `New task “${created.name}”${every}.`, undo: () => store.deleteTask(created.id) }
     }
 
     case 'update': {
@@ -100,14 +110,15 @@ export function execute(intent: Intent, store: Store, now = new Date(), options:
       })
       const changes = [
         intent.newName ? `renamed to “${updated.name}”` : '',
-        intent.intervalDays ? `now ${formatInterval(intent.intervalDays)}` : '',
+        intent.intervalDays ? `now ${formatInterval(updated.intervalDays!)}` : '',
       ].filter(Boolean)
-      return { tone: 'ok', text: `“${task.name}”: ${changes.join(', ')}.` }
+      return { tone: 'ok', text: `“${task.name}”: ${changes.join(', ')}.`, undo: () => putBack(store, task) }
     }
 
     case 'delete': {
       if (!task) return { tone: 'warn', text: `There is no task “${intent.task}” to delete.` }
-      const count = store.history(task.id).length
+      const entries = store.history(task.id)
+      const count = entries.length
       if (!options.confirmed) {
         return {
           tone: 'warn',
@@ -116,7 +127,7 @@ export function execute(intent: Intent, store: Store, now = new Date(), options:
         }
       }
       store.deleteTask(task.id)
-      return { tone: 'ok', text: `“${task.name}” deleted.` }
+      return { tone: 'ok', text: `“${task.name}” deleted.`, undo: () => store.restoreTask(task, entries) }
     }
 
     case 'list': {

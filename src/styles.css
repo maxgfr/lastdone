@@ -23,7 +23,7 @@
 
   --col-due: 5rem;
   --col-every: 4.75rem;
-  --gutter: 1rem;
+  --gutter: max(1rem, env(safe-area-inset-left), env(safe-area-inset-right));
   --gap: 0.75rem;
   --measure: 46rem;
   --radius: 6px;
@@ -64,7 +64,7 @@
     --col-every: 5.5rem;
     --col-last: 10rem;
     --measure: 60rem;
-    --gutter: 1.5rem;
+    --gutter: max(1.5rem, env(safe-area-inset-left), env(safe-area-inset-right));
     --gap: 1rem;
   }
 }
@@ -228,7 +228,31 @@ svg {
   vertical-align: 0.05em;
 }
 
+.masthead__notice {
+  max-width: var(--measure);
+  margin: 0 auto;
+  padding: 0 var(--gutter) 0.5rem;
+  font-size: 0.9375rem;
+  line-height: 1.35;
+}
+
+.masthead__notice button {
+  margin-left: 0.5rem;
+  padding: 0.35rem 0;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
 /* Board */
+
+/* Take the focus of a row or an entry that has just gone, to keep the keyboard in place. */
+.board:focus,
+.details__block:focus {
+  outline: none;
+}
 
 .board-wrap {
   flex: 1;
@@ -352,10 +376,11 @@ svg {
 
 .row__name {
   display: inline;
-  padding: 0;
+  /* Inline: a bigger target for the thumb, the same line. */
+  padding: 0.3rem 0;
   border: 0;
   background: none;
-  text-align: left;
+  text-align: start;
   font-weight: 600;
   font-size: 1.0625rem;
   line-height: 1.25;
@@ -832,6 +857,10 @@ svg {
   margin-bottom: 0.75rem;
   padding: 0 0 0.75rem;
   border-bottom: 1px solid color-mix(in srgb, var(--composer-ink) 22%, transparent);
+  /* The bar sticks to the bottom: a long answer scrolls inside it and never pushes the field away. */
+  max-height: 40dvh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
 }
 
 .answer__text {
@@ -882,6 +911,22 @@ svg {
   border-radius: var(--radius);
   background: none;
   color: var(--composer-ink-2);
+}
+
+.answer__undo {
+  min-height: 2.25rem;
+  padding: 0 0.5rem;
+  margin-top: -0.4rem;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  color: var(--yellow);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.answer__undo:focus-visible {
+  outline-color: var(--yellow);
 }
 
 .answer__close:hover {
@@ -959,7 +1004,7 @@ svg {
 }
 
 .status__action {
-  padding: 0;
+  padding: 0.3rem 0;
   border: 0;
   background: none;
   font-weight: 600;
@@ -1044,6 +1089,17 @@ svg {
   border: 1.5px solid var(--ink);
   border-radius: var(--radius);
   background: var(--paper-raised);
+}
+
+.copies {
+  list-style: none;
+  padding: 0;
+  font-size: 0.9375rem;
+}
+
+.settings__footer a {
+  display: inline-block;
+  padding-block: 0.3rem;
 }
 
 .settings__footer {

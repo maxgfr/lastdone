@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import { daysBetween, formatDate, lastDone, nextDue, relativeDay, status, type Status } from '../domain/schedule'
 import type { LogEntry, Store, Task } from '../domain/store'
 import { formatInterval } from '../intent/execute'
+import { MAX_INTERVAL } from '../intent/schema'
 
 interface Props {
   tasks: Task[]
@@ -9,6 +10,8 @@ interface Props {
   log: LogEntry[]
   now: Date
   onDone: (taskId: string, at?: Date) => void
+  onDelete: (task: Task) => void
+  onRemoveEntry: (task: Task, entry: LogEntry) => void
   onExample: (text: string) => void
 }
 
@@ -56,7 +59,7 @@ function dueCell(task: Task, log: LogEntry[], now: Date): { big: string; small: 
   if (!due) return { big: '—', small: '', label: 'No schedule' }
   if (!lastDone(task, log)) return { big: 'Now', small: 'never done', label: 'Due now, never done' }
   const left = daysBetween(now, due)
-  if (left < 0) return { big: `+${-left} d`, small: `was ${shortDay(due, now)}`, label: `Overdue by ${-left} days, was due ${formatDate(due, now)}` }
+  if (left < 0) return { big: `+${-left} d`, small: `was ${shortDay(due, now)}`, label: `Overdue by ${-left} ${left === -1 ? 'day' : 'days'}, was due ${formatDate(due, now)}` }
   if (left === 0) return { big: 'Today', small: '', label: 'Due today' }
   return { big: `${left} d`, small: shortDay(due, now), label: `Due ${relativeDay(due, now)}, ${formatDate(due, now)}` }
 }
@@ -99,8 +102,11 @@ export function schedulePatch(task: Task, draft: ScheduleDraft): { name?: string
   return patch
 }
 
-function History({ task, store, now, onDone }: { task: Task; store: Store; now: Date; onDone: Props['onDone'] }) {
+type RowActions = Pick<Props, 'store' | 'now' | 'onDone' | 'onDelete' | 'onRemoveEntry'>
+
+function History({ task, store, now, onDone, onDelete, onRemoveEntry }: RowActions & { task: Task }) {
   const entries = store.history(task.id)
+  const history = useRef<HTMLElement>(null)
   const [confirming, setConfirming] = useState<string | undefined>()
   const [showAll, setShowAll] = useState(false)
   const [draft, setDraft] = useState<ScheduleDraft>({})
@@ -127,22 +133,22 @@ function History({ task, store, now, onDone }: { task: Task; store: Store; now: 
 
   return (
     <div className="details" id={`details-${task.id}`}>
-      <section className="details__block" aria-label="History">
+      <section ref={history} tabIndex={-1} className="details__block" aria-label="History">
         <h3 className="details__title">History</h3>
         {entries.length === 0 ? (
           <p className="details__empty">Not done yet.</p>
         ) : (
           <ol className="history">
-            {shown.map((entry) => {
+            {shown.map((entry, i) => {
               const at = new Date(entry.at)
               return (
-                <li key={entry.at} className="history__row">
+                <li key={`${entry.at} ${i}`} className="history__row">
                   <span className="history__date">
                     {at.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(at.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) })}
                   </span>
                   <span className="history__ago">{relativeDay(at, now)}</span>
                   {confirming === entry.at ? (
-                    <button type="button" className="text-button text-button--danger" onClick={() => store.removeEntry(entry)}>
+                    <button type="button" className="text-button text-button--danger" onClick={() => { onRemoveEntry(task, entry); history.current?.focus() }}>
                       Confirm remove
                     </button>
                   ) : (
@@ -173,12 +179,12 @@ function History({ task, store, now, onDone }: { task: Task; store: Store; now: 
         <h3 className="details__title">Schedule</h3>
         <label className="field">
           <span className="field__label">Name</span>
-          <input value={name} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} required />
+          <input value={name} dir="auto" onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} required />
         </label>
         <label className="field field--every">
           <span className="field__label">Every</span>
           <span className="field__row">
-            <input type="number" inputMode="numeric" min={1} max={3650} value={every} onChange={(e) => setDraft((d) => ({ ...d, every: e.target.value }))} placeholder="—" />
+            <input type="number" inputMode="numeric" min={1} max={MAX_INTERVAL} value={every} onChange={(e) => setDraft((d) => ({ ...d, every: e.target.value }))} placeholder="—" />
             <span>days</span>
           </span>
           <span className="field__hint">Leave empty for no schedule.</span>
@@ -186,7 +192,7 @@ function History({ task, store, now, onDone }: { task: Task; store: Store; now: 
         <div className="details__actions">
           <button type="submit" className="button">Save</button>
           {deleting ? (
-            <button type="button" className="button button--danger" onClick={() => store.deleteTask(task.id)}>
+            <button type="button" className="button button--danger" onClick={() => onDelete(task)}>
               Delete {entries.length ? `with ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}` : 'chore'}
             </button>
           ) : (
@@ -200,18 +206,16 @@ function History({ task, store, now, onDone }: { task: Task; store: Store; now: 
   )
 }
 
-function Row({ task, store, log, now, onDone, open, next, onToggle, rowRef }: {
+function Row({ task, log, open, next, onToggle, rowRef, ...actions }: RowActions & {
   task: Task
-  store: Store
   log: LogEntry[]
-  now: Date
-  onDone: Props['onDone']
   open: boolean
   /** First departure that is not late: its figure gets the timetable highlight. */
   next: boolean
   onToggle: () => void
   rowRef: (el: HTMLLIElement | null) => void
 }) {
+  const { now, onDone } = actions
   const state: Status = status(task, log, now)
   const due = dueCell(task, log, now)
   const last = lastDone(task, log)
@@ -221,6 +225,7 @@ function Row({ task, store, log, now, onDone, open, next, onToggle, rowRef }: {
   const cut = task.name.lastIndexOf(' ')
   const nameHead = cut > 0 ? task.name.slice(0, cut + 1) : ''
   const nameEnd = task.name.slice(cut + 1)
+  const glued = nameEnd.length <= 16
 
   return (
     <li ref={rowRef} className={`row row--${scheduled ? state : 'free'}${open ? ' is-open' : ''}${next ? ' row--next' : ''}`}>
@@ -230,9 +235,9 @@ function Row({ task, store, log, now, onDone, open, next, onToggle, rowRef }: {
         {due.small && <span className="row__due-small" aria-hidden="true">{due.small}</span>}
       </div>
       <div className="row__chore">
-        <button type="button" className="row__name" aria-expanded={open} aria-controls={`details-${task.id}`} onClick={onToggle}>
+        <button type="button" className="row__name" dir="auto" aria-expanded={open} aria-controls={`details-${task.id}`} onClick={onToggle}>
           {nameHead}
-          <span className="row__name-end">
+          <span className={glued ? 'row__name-end' : undefined}>
             {nameEnd}
             <svg className="row__chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 10l4 4 4-4" /></svg>
           </span>
@@ -252,7 +257,7 @@ function Row({ task, store, log, now, onDone, open, next, onToggle, rowRef }: {
           Done
         </button>
       </div>
-      {open && <History task={task} store={store} now={now} onDone={onDone} />}
+      {open && <History task={task} {...actions} />}
     </li>
   )
 }
@@ -262,6 +267,8 @@ function AddChore({ store }: { store: Store }) {
   const [name, setName] = useState('')
   const [every, setEvery] = useState('')
   const [error, setError] = useState('')
+  // The form had the focus: give it back to the button that takes its place.
+  const [used, setUsed] = useState(false)
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -280,7 +287,7 @@ function AddChore({ store }: { store: Store }) {
 
   if (!open) {
     return (
-      <button type="button" className="add-toggle" onClick={() => setOpen(true)}>
+      <button type="button" className="add-toggle" autoFocus={used} onClick={() => { setOpen(true); setUsed(true) }}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
         Add a chore
       </button>
@@ -290,11 +297,11 @@ function AddChore({ store }: { store: Store }) {
     <form className="add-form" onSubmit={submit}>
       <label className="field add-form__name">
         <span className="field__label">Chore</span>
-        <input value={name} onChange={(e) => { setName(e.target.value); setError('') }} placeholder="Water the plants" required autoFocus />
+        <input value={name} dir="auto" onChange={(e) => { setName(e.target.value); setError('') }} placeholder="Water the plants" required autoFocus />
       </label>
       <label className="field add-form__every">
         <span className="field__label">Every (days)</span>
-        <input type="number" inputMode="numeric" min={1} max={3650} value={every} onChange={(e) => setEvery(e.target.value)} placeholder="7" />
+        <input type="number" inputMode="numeric" min={1} max={MAX_INTERVAL} value={every} onChange={(e) => setEvery(e.target.value)} placeholder="7" />
       </label>
       <div className="add-form__actions">
         <button type="submit" className="button button--primary">Add</button>
@@ -305,7 +312,7 @@ function AddChore({ store }: { store: Store }) {
   )
 }
 
-export function TaskList({ tasks, store, log, now, onDone, onExample }: Props) {
+export function TaskList({ tasks, store, log, now, onDone, onDelete, onRemoveEntry, onExample }: Props) {
   const [openId, setOpenId] = useState<string | undefined>()
   const board = useRef<HTMLElement>(null)
   const rows = useRef(new Map<string, HTMLLIElement>())
@@ -365,6 +372,8 @@ export function TaskList({ tasks, store, log, now, onDone, onExample }: Props) {
       log={log}
       now={now}
       onDone={onDone}
+      onDelete={(deleted) => { onDelete(deleted); board.current?.focus() }}
+      onRemoveEntry={onRemoveEntry}
       open={openId === task.id}
       next={task.id === nextId}
       onToggle={() => setOpenId((id) => (id === task.id ? undefined : task.id))}
@@ -373,7 +382,7 @@ export function TaskList({ tasks, store, log, now, onDone, onExample }: Props) {
   )
 
   return (
-    <section ref={board} className="board" aria-label="Chores">
+    <section ref={board} tabIndex={-1} className="board" aria-label="Chores">
       <div className="board__heads" aria-hidden="true">
         <span>Due</span>
         <span>Chore</span>

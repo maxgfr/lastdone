@@ -24,7 +24,7 @@ The chores in these screenshots are sample data.
 | `Rename plants to balcony plants`, `delete the kettle` | Renames or deletes (deleting asks first) |
 | `What's due?` / `qu'est-ce qui est en retard ?` | Lists overdue and upcoming chores |
 
-Every chore also has a **Done** button, and tapping its name opens its history, a schedule editor and a way to log a past day. You never have to type.
+Every chore also has a **Done** button, and tapping its name opens its history, a schedule editor and a way to log a past day. You never have to type. The answer to each change has an **Undo**, a deleted chore with its history included.
 
 If lastdone doesn't recognise a chore, it offers to create it rather than guessing.
 
@@ -47,7 +47,7 @@ The AI needs WebGPU: recent Chrome or Edge on desktop and Android, and Safari 26
 
 ## Privacy
 
-Chores and their history are stored in your browser (IndexedDB; settings in `localStorage`). Nothing is sent anywhere. The only network requests are the app itself and, if you turn the AI on, the model files from Hugging Face. Use **Settings → Export JSON** to back up or move your data, since clearing site data deletes it.
+Chores and their history are stored in your browser (IndexedDB; settings in `localStorage`). Nothing is sent anywhere. The only network requests are the app itself and, if you turn the AI on, the model files from Hugging Face. Use **Settings → Export JSON** to back up or move your data, since clearing site data deletes it. An import replaces what is there; the previous data stays in the browser as a copy that Settings can restore or download.
 
 ## Development
 

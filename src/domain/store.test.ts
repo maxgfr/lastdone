@@ -150,3 +150,135 @@ describe('Store', () => {
     expect(store.lastSaveOk).toBe(false)
   })
 })
+
+describe('Store in two tabs', () => {
+  it('keeps the changes of both', () => {
+    const storage = memory()
+    const seed = new Store(storage)
+    const kettle = seed.addTask({ name: 'Descale the kettle' })
+    const a = new Store(storage)
+    const b = new Store(storage)
+    a.logDone(kettle.id, new Date('2026-10-03T10:00:00Z'))
+    b.addTask({ name: 'Change the sheets' })
+    const stored = new Store(storage)
+    expect(stored.tasks.map((t) => t.name)).toEqual(['Descale the kettle', 'Change the sheets'])
+    expect(stored.log).toHaveLength(1)
+    // The second tab now shows the first one's entry too, and the first one catches up when told.
+    expect(b.log).toHaveLength(1)
+    a.sync()
+    expect(a.tasks).toHaveLength(2)
+  })
+
+  it('does not log a chore the other tab has deleted, which would make the data unreadable', () => {
+    const storage = memory()
+    const task = new Store(storage).addTask({ name: 'Mop the floor' })
+    const a = new Store(storage)
+    const b = new Store(storage)
+    a.deleteTask(task.id)
+    b.logDone(task.id)
+    const stored = new Store(storage)
+    expect(stored.loadError).toBeUndefined()
+    expect(stored.tasks).toEqual([])
+  })
+
+  it('leaves data written by a newer version alone, and says the change is not saved', async () => {
+    const storage = memory()
+    const store = new Store(storage)
+    store.addTask({ name: 'Mop the floor' })
+    const newer = '{"version":2,"chores":[]}'
+    storage.data[STORAGE_KEY] = newer
+    store.addTask({ name: 'Change the sheets' })
+    expect(storage.data[STORAGE_KEY]).toBe(newer)
+    expect(await store.saved()).toBe(false)
+    expect(store.tasks).toHaveLength(2)
+  })
+})
+
+describe('Store when nothing can be saved', () => {
+  it('says so when the browser offers no storage at all', async () => {
+    const store = new Store(undefined)
+    store.addTask({ name: 'Mop the floor' })
+    expect(await store.saved()).toBe(false)
+    expect(store.notSaved).toBe(true)
+  })
+
+  it('writes the refused changes on the next try', async () => {
+    const storage = memory()
+    const write = storage.setItem
+    const store = new Store(storage)
+    storage.setItem = () => {
+      throw new Error('quota')
+    }
+    store.addTask({ name: 'Mop the floor' })
+    expect(store.notSaved).toBe(true)
+    storage.setItem = write
+    store.sync()
+    expect(store.notSaved).toBe(false)
+    expect(new Store(storage).tasks).toHaveLength(1)
+  })
+})
+
+describe('Store copies', () => {
+  const listed = () => {
+    const storage = memory()
+    return { ...storage, keys: () => Object.keys(storage.data) }
+  }
+
+  it('sets the current data aside before an import, once', () => {
+    const storage = listed()
+    const store = new Store(storage)
+    store.addTask({ name: 'Mop the floor' })
+    const before = store.getSnapshot()
+    store.importJSON('{"version":1,"tasks":[],"log":[]}')
+    expect(store.tasks).toEqual([])
+    expect(store.copies()).toHaveLength(1)
+
+    store.importJSON(store.copies()[0]!.text)
+    expect(store.getSnapshot()).toEqual(before)
+    store.importJSON('{"version":1,"tasks":[],"log":[]}')
+    expect(store.copies()).toHaveLength(1)
+  })
+
+  it('keeps one copy of unreadable data, however often the page is opened', () => {
+    const storage = listed()
+    storage.data[STORAGE_KEY] = '{broken'
+    storage.data[`${STORAGE_KEY}:backup-1`] = '{broken'
+    expect(new Store(storage).loadError).toBeTruthy()
+    expect(Object.keys(storage.data)).toHaveLength(2)
+  })
+})
+
+describe('Store data checks', () => {
+  it('writes imported dates and intervals the way the app does', () => {
+    const store = new Store(memory())
+    store.importJSON(
+      JSON.stringify({
+        version: 1,
+        tasks: [{ id: 'a', name: 'Paint', intervalDays: 1e15 }, { id: 'b', name: 'Mop', intervalDays: 2.4 }],
+        log: [{ taskId: 'a', at: '2026-10-03T23:00:00-05:00' }, { taskId: 'a', at: '2026-10-04T01:00:00Z' }],
+      }),
+    )
+    // 23:00 at -05:00 is 04:00 UTC the next day: the later of the two.
+    expect(store.history('a')[0]!.at).toBe('2026-10-04T04:00:00.000Z')
+    expect(store.tasks.map((t) => t.intervalDays)).toEqual([36_500, 2])
+  })
+
+  it('logs the same past day once', () => {
+    const store = new Store(memory())
+    const task = store.addTask({ name: 'Mop the floor' })
+    store.logDone(task.id, new Date(2026, 9, 3, 12))
+    store.logDone(task.id, new Date(2026, 9, 3, 12))
+    expect(store.log).toHaveLength(1)
+  })
+
+  it('tells names apart by their emoji', () => {
+    const store = new Store(memory())
+    store.addTask({ name: '🌱' })
+    store.addTask({ name: 'Water 🌱' })
+    expect(store.findTask('🚗', 0.95)).toBeUndefined()
+    expect(store.findTask('🇫🇷', 0.95)).toBeUndefined()
+    expect(store.findTask('Water 🚗', 0.95)).toBeUndefined()
+    expect(store.findTask('🌱', 0.95)?.name).toBe('🌱')
+    expect(store.findTask('water')?.name).toBe('Water 🌱')
+  })
+})

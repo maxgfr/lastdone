@@ -1,5 +1,5 @@
 import { IDBFactory } from 'fake-indexeddb'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { openStorage } from './idb'
 import { STORAGE_KEY, Store } from './store'
 
@@ -58,6 +58,54 @@ describe('openStorage', () => {
   it('falls back to localStorage without IndexedDB', async () => {
     const legacy = legacyStorage({ [STORAGE_KEY]: saved })
     expect(await openStorage(undefined, legacy)).toBe(legacy)
+  })
+})
+
+describe('openStorage, when things go wrong', () => {
+  it('keeps what two tabs write at the same time', async () => {
+    const factory = new IDBFactory()
+    const a = new Store(await openStorage(factory, legacyStorage()))
+    const b = new Store(await openStorage(factory, legacyStorage()))
+    a.addTask({ name: 'Mop the floor' })
+    b.addTask({ name: 'Change the sheets' })
+    a.addTask({ name: 'Water the plants' })
+    expect(await Promise.all([a.saved(), b.saved()])).toEqual([true, true])
+    const stored = new Store(await openStorage(factory, legacyStorage()))
+    expect(stored.tasks.map((t) => t.name).sort()).toEqual(['Change the sheets', 'Mop the floor', 'Water the plants'])
+  })
+
+  it('sets aside what was saved in localStorage while IndexedDB was unavailable', async () => {
+    const factory = new IDBFactory()
+    const first = new Store(await openStorage(factory, legacyStorage()))
+    first.addTask({ name: 'Descale the kettle' })
+    await first.saved()
+
+    const storage = await openStorage(factory, legacyStorage({ [STORAGE_KEY]: saved }))
+    const store = new Store(storage)
+    expect(store.tasks.map((t) => t.name)).toEqual(['Descale the kettle'])
+    expect(storage?.setAside).toBe(true)
+    expect(store.copies().map((c) => c.text)).toEqual([saved])
+  })
+
+  it('opens a new connection when the browser closed the first one', async () => {
+    const factory = new IDBFactory()
+    const open = vi.spyOn(factory, 'open')
+    const store = new Store(await openStorage(factory, legacyStorage()))
+    ;(open.mock.results[0]!.value as IDBOpenDBRequest).result.close()
+    store.addTask({ name: 'Mop the floor' })
+    expect(await store.saved()).toBe(true)
+  })
+
+  it('imports and keeps the copy in one step: refused together, written together', async () => {
+    const factory = new IDBFactory()
+    const store = new Store(await openStorage(factory, legacyStorage()))
+    store.addTask({ name: 'Mop the floor' })
+    await store.saved()
+    store.importJSON('{"version":1,"tasks":[],"log":[]}')
+    expect(await store.saved()).toBe(true)
+    const stored = new Store(await openStorage(factory, legacyStorage()))
+    expect(stored.tasks).toEqual([])
+    expect(stored.copies()).toHaveLength(1)
   })
 })
 
