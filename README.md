@@ -32,7 +32,7 @@ If lastdone doesn't recognise a chore, it offers to create it rather than guessi
 
 - The model ([Qwen2.5 1.5B Instruct](https://huggingface.co/mlc-ai/Qwen2.5-1.5B-Instruct-q4f16_1-MLC), about 1 GB, or 0.5B, about 400 MB, for smaller phones) runs with [WebLLM](https://github.com/mlc-ai/web-llm) in a Web Worker.
 - Its output is constrained to a JSON schema: `{ action, task, date?, intervalDays?, newName? }`. The model only describes the intent. The app checks it and applies it with ordinary code, so the model never touches your data.
-- The model downloads the first time you turn the AI on, either from the composer or from Settings. Your first sentence also starts the download on a computer or on Wi-Fi, never on mobile data, with data saver on, or on a phone that cannot tell which it is on (an iPhone). After that it loads from the browser cache.
+- The model downloads the first time you turn the AI on, either from the composer or from Settings. Your first sentence also starts the download on a computer or on Wi-Fi; the line under the input says so beforehand, with a button to refuse. It never happens on mobile data, with data saver on, or on a phone that cannot tell which it is on (an iPhone). After that it loads from the browser cache.
 - Without WebGPU, or while the model is loading, a rule-based parser handles common French and English phrasing.
 
 ## Browser support

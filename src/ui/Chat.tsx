@@ -14,23 +14,35 @@ interface Props {
   busy: boolean
   llm: EngineState
   webgpu?: boolean
+  /** The next sentence starts the model's download by itself. */
+  downloadsOnSubmit: boolean
   /** Resolves to whether the sentence was understood. */
   onSubmit: (text: string) => Promise<boolean>
   onAccept: (intents: Intent[]) => void
   onUndo: () => void
   onDismiss: () => void
   onEnableAi: () => void
+  /** Keeps the sentence rules: sentences no longer start the download. */
+  onDeclineAi: () => void
 }
 
 const modelName = (id: string) => MODELS.find((m) => m.id === id)?.label.split(' · ')[0] ?? id
 const modelSize = (id: string) => MODELS.find((m) => m.id === id)?.label.split(' · ')[1] ?? ''
 
-function ModelLine({ llm, webgpu, onEnableAi }: Pick<Props, 'llm' | 'webgpu' | 'onEnableAi'>) {
+export function ModelLine({ llm, webgpu, downloadsOnSubmit, onEnableAi, onDeclineAi }: Pick<Props, 'llm' | 'webgpu' | 'downloadsOnSubmit' | 'onEnableAi' | 'onDeclineAi'>) {
   if (webgpu === false || llm.status === 'unsupported') {
     return <>On this device · sentence rules only, WebGPU isn’t available in this browser</>
   }
   switch (llm.status) {
     case 'idle':
+      if (downloadsOnSubmit) {
+        return (
+          <>
+            Your first sentence also downloads the AI ({modelSize(llm.modelId)}, once)
+            <button type="button" className="status__action" onClick={onDeclineAi}>Don’t download</button>
+          </>
+        )
+      }
       return (
         <>
           On this device · sentence rules
@@ -54,7 +66,7 @@ function ModelLine({ llm, webgpu, onEnableAi }: Pick<Props, 'llm' | 'webgpu' | '
   }
 }
 
-export function Chat({ answer, busy, llm, webgpu, onSubmit, onAccept, onUndo, onDismiss, onEnableAi }: Props) {
+export function Chat({ answer, busy, llm, webgpu, downloadsOnSubmit, onSubmit, onAccept, onUndo, onDismiss, onEnableAi, onDeclineAi }: Props) {
   const [text, setText] = useState('')
   const input = useRef<HTMLInputElement>(null)
   const loading = llm.status === 'loading' || llm.status === 'checking'
@@ -116,7 +128,7 @@ export function Chat({ answer, busy, llm, webgpu, onSubmit, onAccept, onUndo, on
           </button>
         </form>
         <p className="status" id="model-status">
-          <ModelLine llm={llm} webgpu={webgpu} onEnableAi={onEnableAi} />
+          <ModelLine llm={llm} webgpu={webgpu} downloadsOnSubmit={downloadsOnSubmit} onEnableAi={onEnableAi} onDeclineAi={onDeclineAi} />
         </p>
       </div>
     </footer>

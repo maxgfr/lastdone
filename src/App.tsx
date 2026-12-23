@@ -12,6 +12,7 @@ import { TaskList } from './ui/TaskList'
 
 const MODEL_KEY = 'lastdone:model'
 const NOTIFIED_KEY = 'lastdone:notified'
+const DECLINED_KEY = 'lastdone:ai-declined'
 
 function readSetting(key: string): string | null {
   try {
@@ -121,7 +122,11 @@ export function App({ onUpdate }: Props) {
   const [answer, setAnswer] = useState<Answer | undefined>(startNotice)
   const [busy, setBusy] = useState(false)
   const [webgpu, setWebgpu] = useState<boolean | undefined>(undefined)
+  const [declined, setDeclined] = useState(() => readSetting(DECLINED_KEY) === '1')
   const settingsButton = useRef<HTMLButtonElement>(null)
+
+  // Said next to the input before it happens, and it only happens when it was said.
+  const downloadsOnSubmit = webgpu === true && llm.status === 'idle' && !declined && mayDownloadUnasked()
 
   useOverdueReminders(now)
 
@@ -174,7 +179,7 @@ export function App({ onUpdate }: Props) {
         if (engine.ready) {
           intent = await engine.interpret(text, store.tasks, store.log)
           if (intent) source = 'model'
-        } else if (webgpu && llm.status === 'idle' && mayDownloadUnasked()) {
+        } else if (downloadsOnSubmit) {
           // First sentence starts the download; the rules answer meanwhile.
           void engine.load()
         }
@@ -186,7 +191,7 @@ export function App({ onUpdate }: Props) {
         setBusy(false)
       }
     },
-    [llm.status, run, webgpu],
+    [downloadsOnSubmit, run],
   )
 
   const markDone = useCallback((taskId: string, at?: Date) => {
@@ -294,11 +299,16 @@ export function App({ onUpdate }: Props) {
             busy={busy}
             llm={llm}
             webgpu={webgpu}
+            downloadsOnSubmit={downloadsOnSubmit}
             onSubmit={submit}
             onAccept={(intents) => run(intents, 'tap', true)}
             onUndo={undo}
             onDismiss={() => setAnswer(undefined)}
             onEnableAi={() => void engine.load()}
+            onDeclineAi={() => {
+              writeSetting(DECLINED_KEY, '1')
+              setDeclined(true)
+            }}
           />
         </>
       ) : (
