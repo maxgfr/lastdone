@@ -93,6 +93,23 @@ describe('openStorage, when things go wrong', () => {
     expect(store.copies().map((c) => c.text)).toEqual([saved])
   })
 
+  it('keeps what a tab still on localStorage saves during the move', async () => {
+    const factory = new IDBFactory()
+    const legacy = legacyStorage({ [STORAGE_KEY]: saved })
+    const read = legacy.getItem
+    const written = saved.replace('"log":[]', '"log":[{"taskId":"t1","at":"2026-10-12T09:00:00.000Z"}]')
+    legacy.getItem = (key) => {
+      const value = read(key)
+      // Right after this tab read it, before IndexedDB holds it.
+      if (legacy.data.get(STORAGE_KEY) === saved) legacy.data.set(STORAGE_KEY, written)
+      return value
+    }
+    await openStorage(factory, legacy)
+    // Still there, so the next start sets it aside.
+    const next = await openStorage(factory, legacy)
+    expect(new Store(next).copies().map((c) => c.text)).toEqual([written])
+  })
+
   it('opens a new connection when the browser closed the first one', async () => {
     const factory = new IDBFactory()
     const open = vi.spyOn(factory, 'open')

@@ -69,8 +69,9 @@ async function migrate(db: IDBDatabase, values: Map<string, string>, legacy: Sto
       values.set(target, value)
       setAside ||= target !== key
     }
-    // Only removed once IndexedDB holds a copy: a failed put leaves localStorage untouched.
-    legacy.removeItem(key)
+    // Only removed once IndexedDB holds a copy: a failed put leaves localStorage untouched. What a
+    // tab still using localStorage wrote meanwhile stays for the next start.
+    if (legacy.getItem(key) === value) legacy.removeItem(key)
   }
   return setAside
 }
