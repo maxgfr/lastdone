@@ -4,14 +4,14 @@ When did I last water the plants? lastdone keeps track of recurring chores and t
 
 **App:** https://lastdone.maxgfr.fr/
 
-![lastdone on desktop: chores ranked by due date like a departure board, the overdue one in red, the next one highlighted in yellow](docs/screenshot-desktop.png)
+[![Demo: chores ranked by urgency; typing "I watered the plants" logs it, a question gets the last date, and a sentence adds a new chore](docs/demo.webp)](https://lastdone.maxgfr.fr/)
 
 <p>
   <img src="docs/screenshot-light.png" alt="lastdone on a phone, light theme" width="260">
   <img src="docs/screenshot-dark.png" alt="lastdone on a phone, dark theme" width="260">
 </p>
 
-The chores in these screenshots are sample data.
+The chores shown are sample data, and the sentences in the demo are read by the built-in rules, without the model.
 
 ## What you can say
 
