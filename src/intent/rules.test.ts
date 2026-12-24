@@ -116,6 +116,21 @@ describe('"pas" the noun, not the negation', () => {
   })
 })
 
+describe('chores named with the word of a command', () => {
+  it.each([
+    ['Change the sheets every 2 weeks', { action: 'create', task: 'Change the sheets', intervalDays: 14 }],
+    ['changer les draps toutes les 2 semaines', { action: 'create', task: 'changer les draps', intervalDays: 14 }],
+    ['change the sheets', { action: 'create', task: 'change the sheets' }],
+  ])('%s keeps its verb', (text, intent) => {
+    expect(parseRules(text, now)).toEqual(intent)
+  })
+
+  it('still reads "change … to every …" as a new schedule', () => {
+    expect(parseRules('change the plants to every 4 days', now)).toEqual({ action: 'create', task: 'the plants', intervalDays: 4 })
+    expect(parseRules('change les plantes à tous les 4 jours', now)).toEqual({ action: 'create', task: 'les plantes', intervalDays: 4 })
+  })
+})
+
 describe('sentences that are not a log', () => {
   it.each([
     'I forgot to water the plants',

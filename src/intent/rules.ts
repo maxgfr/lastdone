@@ -140,6 +140,10 @@ const QUERY = [
 const CREATE = re(
   `^(?:rappelle[- ]moi|rappelle[rz]?|remind me|ajoute[rz]?|cr[ée]e[rz]?|create|add|track|suivre|suis|nouvelle t[aâ]che|new task|change[rz]?|modifie[rz]?|passe[rz]?|mets?|set|il faut|je dois|i need|i have|i must)(?: (?:la |une )?t[aâ]che| (?:a )?task| ?:)?(?: (?:de |d'|to |que |qu'))? ?(.+)$`,
 )
+/** "Change the sheets every 2 weeks" names a chore; "change the plants to every 4 days" is a command. */
+const TO_CHANGE = re(`^change[rz]? (?!.* (?:à|a|to|en)$)`)
+/** The chore of a sentence that creates one, or schedules it. */
+const choreOf = (text: string) => (TO_CHANGE.test(text) ? undefined : CREATE.exec(text)?.[1])
 /** "I have to…", "I will…", "j'ai à…": still to do. */
 const NOT_A_LOG = re(
   `^(?:need|want|remember|have to|had to|got to|to|must|should|shall|will|would|could|can|may|might|plan|hope|gonna|going to|am|[àa] \\S+(?:er|ir|re))${R}|^(?:i |we |on |je )(?:need|want|have to|must|should|shall|will|would|could|can|may|might|plan|hope|am|dois|vais|veux|doit|va)${R}|^(?:i|we)'(?:m|re|ll|d)${R}`,
@@ -174,7 +178,7 @@ export function parseRules(input: string, now = new Date()): Intent | undefined 
 
   const { rest, intervalDays } = extractInterval(text)
   if (intervalDays !== undefined) {
-    const task = trimTask((CREATE.exec(rest)?.[1] ?? rest).replace(re(`${L}(?:à|a|to|en)$`), ''))
+    const task = trimTask((choreOf(rest) ?? rest).replace(re(`${L}(?:à|a|to|en)$`), ''))
     return task ? { action: 'create', task, intervalDays } : undefined
   }
 
@@ -188,8 +192,8 @@ export function parseRules(input: string, now = new Date()): Intent | undefined 
       if (task) return { action: 'log', task, ...(date ? { date: formatDay(date) } : {}) }
     }
   }
-  if ((match = CREATE.exec(text))) {
-    const task = trimTask(match[1]!)
+  if (CREATE.test(text)) {
+    const task = trimTask(choreOf(text) ?? text)
     if (task) return { action: 'create', task }
   }
   // A bare phrase with a day ("arrosé les plantes hier") is a log, unless it asks or is still to do.
