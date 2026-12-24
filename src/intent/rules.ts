@@ -138,15 +138,15 @@ const QUERY = [
   re(`^quand (.+)$`),
 ]
 const CREATE = re(
-  `^(?:rappelle[- ]moi|rappelle[rz]?|remind me|ajoute[rz]?|cr[ée]e[rz]?|create|add|track|suivre|suis|nouvelle t[aâ]che|new task|change[rz]?|modifie[rz]?|passe[rz]?|mets?|set|il faut|je dois|i need|i have|i must)(?: (?:la |une )?t[aâ]che| (?:a )?task| ?:)?(?: (?:de |d'|to |que |qu'))? ?(.+)$`,
+  `^(?:rappelle[- ]moi|rappelle[rz]?|remind me|ajoute[rz]?|cr[ée]e[rz]?|create|add|track|suivre|suis|nouvelle t[aâ]che|new task|change[rz]?|modifie[rz]?|passe[rz]?|mets?|set|il faut|je dois|i need|i have|i must)(?: (?:la |une )?t[aâ]che| (?:a )?task| ?:)?(?: (?:de |d'|(?:yet |still )?to |que |qu'))? ?(.+)$`,
 )
 /** "Change the sheets every 2 weeks" names a chore; "change the plants to every 4 days" is a command. */
 const TO_CHANGE = re(`^change[rz]? (?!.* (?:à|a|to|en)$)`)
 /** The chore of a sentence that creates one, or schedules it. */
 const choreOf = (text: string) => (TO_CHANGE.test(text) ? undefined : CREATE.exec(text)?.[1])
-/** "I have to…", "I will…", "j'ai à…": still to do. */
+/** "I have to…", "I still need to…", "I will…", "j'ai à…": still to do. */
 const NOT_A_LOG = re(
-  `^(?:need|want|remember|have to|had to|got to|to|must|should|shall|will|would|could|can|may|might|plan|hope|gonna|going to|am|[àa] \\S+(?:er|ir|re))${R}|^(?:i |we |on |je )(?:need|want|have to|must|should|shall|will|would|could|can|may|might|plan|hope|am|dois|vais|veux|doit|va)${R}|^(?:i|we)'(?:m|re|ll|d)${R}`,
+  `^(?:(?:yet|still|also|really|encore|toujours|aussi) )*(?:need|want|remember|have to|had to|got to|to|must|should|shall|will|would|could|can|may|might|plan|hope|gonna|going to|am|[àa] \\S+(?:er|ir|re))${R}|^(?:i |we |on |je )(?:need|want|have to|must|should|shall|will|would|could|can|may|might|plan|hope|am|dois|vais|veux|doit|va)${R}|^(?:i|we)'(?:m|re|ll|d)${R}`,
 )
 /** The negation, not the noun of "le pas de la porte". */
 const PAS = `(?<!${L}(?:le|les|du|des|au|aux|un|ce|ces|mon|mes|notre|nos|son|ses) )pas`

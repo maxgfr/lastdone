@@ -131,6 +131,22 @@ describe('chores named with the word of a command', () => {
   })
 })
 
+describe('a chore still to do', () => {
+  it.each([
+    'I have yet to water the plants',
+    "I've yet to water the plants",
+    'I still have to water the plants',
+    'I still need to water the plants',
+    "j'ai encore à arroser les plantes",
+  ])('%s is not a log', (text) => {
+    expect(parseRules(text, now)?.action).not.toBe('log')
+  })
+
+  it('names the chore without "yet to"', () => {
+    expect(parseRules('I have yet to water the plants', now)).toEqual({ action: 'create', task: 'water the plants' })
+  })
+})
+
 describe('sentences that are not a log', () => {
   it.each([
     'I forgot to water the plants',
