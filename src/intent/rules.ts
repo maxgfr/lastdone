@@ -144,9 +144,11 @@ const CREATE = re(
 const NOT_A_LOG = re(
   `^(?:need|want|remember|have to|had to|got to|to|must|should|shall|will|would|could|can|may|might|plan|hope|gonna|going to|am|[àa] \\S+(?:er|ir|re))${R}|^(?:i |we |on |je )(?:need|want|have to|must|should|shall|will|would|could|can|may|might|plan|hope|am|dois|vais|veux|doit|va)${R}|^(?:i|we)'(?:m|re|ll|d)${R}`,
 )
+/** The negation, not the noun of "le pas de la porte". */
+const PAS = `(?<!${L}(?:le|les|du|des|au|aux|un|ce|ces|mon|mes|notre|nos|son|ses) )pas`
 /** "I forgot to…", "I still haven't…", "… pas fait": the opposite of a log. */
 const NOT_DONE = re(
-  `^(?:\\S+ ){0,2}(?:\\S+n't|did not|have not|not|never|forgot|forgotten|almost|nearly|tried|pas|jamais|oubli[ée]|failli|voulu|essay[ée])${R}|${L}(?:not|never|pas|jamais)$`,
+  `^(?:\\S+ ){0,2}(?:\\S+n't|did not|have not|not|never|forgot|forgotten|almost|nearly|tried|${PAS}|jamais|oubli[ée]|failli|voulu|essay[ée])${R}|${L}(?:not|never|${PAS}|jamais)$`,
 )
 const LOG = [
   re(`^(?:j'ai |j'viens d(?:e |')|je viens d(?:e |')|on a |nous avons |i've |i have |i just |just |i )(?:(?:fini|termin[ée]) (?:de |d')|finished |done )?(.+)$`),

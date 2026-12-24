@@ -106,6 +106,16 @@ describe('dates that look like recurrences', () => {
   })
 })
 
+describe('"pas" the noun, not the negation', () => {
+  it.each([
+    ["J'ai balayé le pas de la porte", 'balayé le pas de la porte'],
+    ["J'ai lavé le pas de porte", 'lavé le pas de porte'],
+    ["J'ai poncé un pas de porte", 'poncé un pas de porte'],
+  ])('%s is a log', (text, task) => {
+    expect(parseRules(text, now)).toEqual({ action: 'log', task })
+  })
+})
+
 describe('sentences that are not a log', () => {
   it.each([
     'I forgot to water the plants',
@@ -115,6 +125,7 @@ describe('sentences that are not a log', () => {
     'I did not water the plants',
     "j'ai pas arrosé les plantes",
     "j'ai encore pas arrosé les plantes",
+    "j'ai toujours pas balayé le pas de la porte",
     "j'ai oublié d'arroser les plantes",
     'arroser les plantes pas fait',
   ])('%s: nothing is logged', (text) => {
