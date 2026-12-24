@@ -110,6 +110,11 @@ describe('mayDownloadUnasked', () => {
     expect(on({ maxTouchPoints: 0, connection: { saveData: true } }, 'fine')).toBe(false)
   })
 
+  it('waits for a tap on a phone whose browser answers "unknown"', () => {
+    expect(on({ maxTouchPoints: 5, connection: { type: 'unknown' } }, 'coarse')).toBe(false)
+    expect(on({ maxTouchPoints: 0, connection: { type: 'unknown' } }, 'fine')).toBe(true)
+  })
+
   it('starts on a computer, a touch screen included, and on a phone known to be on Wi-Fi', () => {
     expect(on({ maxTouchPoints: 0, connection: {} }, 'fine')).toBe(true)
     expect(on({ maxTouchPoints: 10 }, 'fine')).toBe(true)

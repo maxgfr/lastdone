@@ -46,7 +46,8 @@ export function onMeteredConnection(): boolean {
 export function mayDownloadUnasked(): boolean {
   if (onMeteredConnection()) return false
   const type = (navigator as Navigator & { connection?: { type?: string } }).connection?.type
-  if (type !== undefined) return true
+  // Some browsers do have the API, and answer that they cannot tell.
+  if (type !== undefined && type !== 'unknown') return true
   return !(navigator.maxTouchPoints > 1 && matchMedia('(pointer: coarse)').matches)
 }
 
