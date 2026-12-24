@@ -27,6 +27,12 @@ describe('a tap on a reminder', () => {
     expect(await tap([])).toBe('open https://lastdone.maxgfr.fr/')
   })
 
+  it('brings the board, not a page about the app', async () => {
+    const [about, board] = ['https://lastdone.maxgfr.fr/about/', 'https://lastdone.maxgfr.fr/?source=pwa#top']
+    expect(await tap([about, board])).toBe(`focus ${board}`)
+    expect(await tap([about])).toBe('open https://lastdone.maxgfr.fr/')
+  })
+
   it('never picks another site of the same origin when served from a folder', async () => {
     const folder = 'https://example.com/lastdone/'
     expect(await tap(['https://example.com/tok/', folder], folder)).toBe(`focus ${folder}`)
