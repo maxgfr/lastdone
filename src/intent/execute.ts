@@ -170,7 +170,9 @@ export function execute(intent: Intent, store: Store, now = new Date(), options:
     case 'delete': {
       if (!task) return { tone: 'warn', text: `There is no task “${intent.task}” to delete.` }
       const count = store.history(task.id).length
-      if (!options.confirmed) {
+      // An import or a rename may have given the id to another name since the question was asked.
+      const sameChore = !intent.taskId || intent.task === task.name
+      if (!options.confirmed || !sameChore) {
         return {
           tone: 'warn',
           text: `Delete “${task.name}”${count ? ` and its ${plural(count, 'entry', 'entries')}` : ''}?`,

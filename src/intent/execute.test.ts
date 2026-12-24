@@ -124,6 +124,21 @@ describe('execute with a task id', () => {
   })
 })
 
+describe('a confirmation left on screen', () => {
+  it('asks again when the chore it names is another one by now', () => {
+    const { store, plants } = setup()
+    const backup = store.exportJSON()
+    store.updateTask(plants.id, { name: 'Laundry' })
+    const asked = execute({ action: 'delete', task: 'laundry' }, store, now)
+    store.importJSON(backup)
+    const reply = execute(asked.suggestion!.intents[0]!, store, now, { confirmed: true })
+    expect(store.history(plants.id)).toHaveLength(1)
+    expect(reply.text).toBe('Delete “Arroser les plantes” and its 1 entry?')
+    execute(reply.suggestion!.intents[0]!, store, now, { confirmed: true })
+    expect(store.tasks).toHaveLength(0)
+  })
+})
+
 describe('undo', () => {
   it.each<[string, Intent, boolean?]>([
     ['a log', { action: 'log', task: 'plantes' }],
