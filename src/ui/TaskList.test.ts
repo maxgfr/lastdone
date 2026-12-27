@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { LogEntry, Task } from '../domain/store'
-import { passKey, schedulePatch } from './TaskList'
+import { passKey, schedulePatch, writeField } from './TaskList'
 
 const task: Task = { id: 'p', name: 'Water the plants', aliases: [], intervalDays: 5, createdAt: '2026-01-01T00:00:00Z' }
 
@@ -24,6 +24,14 @@ describe('schedulePatch', () => {
     expect(schedulePatch(now, { every: '5', from: { every: '9' } })).toEqual({ intervalDays: 5 })
     // Put back as it was: what is there now stays.
     expect(schedulePatch(now, { every: '5', from: { every: '5' } })).toEqual({})
+  })
+
+  it('saves a first value written again once another was saved from elsewhere', () => {
+    const seven = writeField(task, {}, 'every', '7')
+    expect(schedulePatch(task, writeField(task, seven, 'every', '5'))).toEqual({})
+    // The composer has set 7 meanwhile.
+    const now = { ...task, intervalDays: 7 }
+    expect(schedulePatch(now, writeField(now, seven, 'every', '5'))).toEqual({ intervalDays: 5 })
   })
 
   it('ignores a name edited back to the same value', () => {

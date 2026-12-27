@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { byUrgency, formatDate, status } from './domain/schedule'
+import { byUrgency, status } from './domain/schedule'
 import { storage, store } from './domain/board'
-import { NOT_SAVED, type LogEntry, type Task, type TaskPatch } from './domain/store'
-import { addChore, editChore, execute, undoAll, type Reply } from './intent/execute'
+import { NOT_SAVED, type Deleted, type LogEntry, type Task, type TaskPatch } from './domain/store'
+import { addChore, editChore, execute, putBack, removeEntry, undoAll, type Reply } from './intent/execute'
 import { parseRules } from './intent/rules'
 import type { Intent } from './intent/schema'
 import { DEFAULT_MODEL, LlmEngine, MODELS, hasWebGPU, isModelCached, mayDownloadUnasked, type ModelId } from './llm/engine'
@@ -183,24 +183,25 @@ export function App({ onUpdate }: Props) {
     [downloadsOnSubmit, run],
   )
 
-  const markDone = useCallback((taskId: string, at?: Date) => {
-    const task = store.getTask(taskId)
+  const markDone = useCallback((taskId: string, at?: Date, gone?: Deleted) => {
+    const task = store.getTask(taskId) ?? gone?.task
     if (!task) return
     const day = at && at.toDateString() !== new Date().toDateString() ? at : undefined
     const date = day ? `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}` : undefined
-    run([{ action: 'log', task: task.name, taskId, ...(date ? { date } : {}) }], 'tap')
-  }, [run])
+    const intent: Intent = { action: 'log', task: task.name, taskId, ...(date ? { date } : {}) }
+    if (gone) show(putBack(store, gone, () => execute(intent, store)), 'tap')
+    else run([intent], 'tap')
+  }, [run, show])
 
-  const removeEntry = useCallback((task: Task, entry: LogEntry) => {
-    const restore = store.removeEntry(entry)
-    show({ tone: 'ok', text: `Removed from “${task.name}”: ${formatDate(new Date(entry.at))}.`, undo: () => (restore(), undoAll([])) }, 'tap')
-  }, [show])
+  const removeDate = useCallback((task: Task, entry: LogEntry) => show(removeEntry(store, task, entry), 'tap'), [show])
 
   const add = useCallback((input: { name: string; intervalDays?: number }) => show(addChore(store, input), 'tap'), [show])
 
-  const edit = useCallback((task: Task, patch: TaskPatch) => {
+  const edit = useCallback((task: Task, patch: TaskPatch, gone?: Deleted) => {
     // Nothing edited, or deleted in another tab while the form was open: nothing to save.
-    if (Object.keys(patch).length && store.getTask(task.id)) show(editChore(store, task, patch), 'tap')
+    const save = () => (Object.keys(patch).length && store.getTask(task.id) ? editChore(store, task, patch) : undefined)
+    const reply = gone ? putBack(store, gone, save) : save()
+    if (reply) show(reply, 'tap')
   }, [show])
 
   const undo = useCallback(() => {
@@ -277,7 +278,7 @@ export function App({ onUpdate }: Props) {
               now={now}
               onDone={markDone}
               onDelete={(task) => run([{ action: 'delete', task: task.name, taskId: task.id }], 'tap', true)}
-              onRemoveEntry={removeEntry}
+              onRemoveEntry={removeDate}
               onAdd={add}
               onEdit={edit}
               onExample={(text) => void submit(text)}

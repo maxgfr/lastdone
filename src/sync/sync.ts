@@ -5,7 +5,8 @@
  */
 import { createKeep, KeepError, type Adapter } from 'localkeep'
 import { store } from '../domain/board'
-import { isChore, keyOf, mergeChore, readChore, same, toRecords, withRecords, type Chore, type Records } from './records'
+import { sameChore } from '../domain/store'
+import { isChore, keyOf, mergeChore, putBack, readChore, same, toRecords, withRecords, type Chore, type Records } from './records'
 
 export { mountPanel } from 'localkeep/panel'
 
@@ -37,8 +38,9 @@ export const adapter: Adapter = {
   merge(key, base, mine, theirs) {
     const [here, there] = [readChore(key, mine), readChore(key, theirs)]
     if (!here || !there) return here ? theirs : mine
-    if (base === undefined && here.createdAt !== there.createdAt) {
-      homonyms.add(key)
+    if (!sameChore(here, there)) {
+      // With a version in common, one of the two is set aside: `fork` is not asked.
+      if (base === undefined) homonyms.add(key)
       return undefined
     }
     return mergeChore(readChore(key, base), here, there)
@@ -62,8 +64,9 @@ export const adapter: Adapter = {
     return records
   },
 
-  async apply({ put, remove, expected, signal }) {
+  async apply({ put, remove, expected, signal, wrote }) {
     let isDone = false
+    let isAsGiven = true
     await store.exchange((stored) => {
       // Disconnected while this waited for its turn.
       if (signal?.aborted) throw new KeepError('stopped')
@@ -73,16 +76,35 @@ export const adapter: Adapter = {
       const taken: Records = new Map()
       for (const [key, value] of put) {
         const chore = readChore(key, value)
-        if (chore) taken.set(key, chore)
-        else unreadable.add(key)
+        const current = now.get(key)
+        if (!chore) unreadable.add(key)
+        else if (isPuttingBack && current && sameChore(current, chore)) {
+          taken.set(key, putBack(current, chore))
+          isAsGiven = same(taken.get(key), chore)
+        } else taken.set(key, chore)
       }
       return withRecords(stored, taken, remove)
     })
-    return isDone
+    if (isDone && !isAsGiven) wrote?.()
+    return isDone && isAsGiven
   },
 }
 
 export const keep = createKeep({ adapter })
+
+/** True while a version that was set aside is put back, and nothing else is written. */
+let isPuttingBack = false
+const { restoreAside } = keep
+keep.restoreAside = async (id) => {
+  // What a sync that is running brings is not that version.
+  if (keep.state.syncing) await keep.sync()
+  isPuttingBack = true
+  try {
+    await restoreAside(id)
+  } finally {
+    isPuttingBack = false
+  }
+}
 
 // Another `Date` each time, for the same sync.
 const lastSync = () => keep.state.last?.getTime()

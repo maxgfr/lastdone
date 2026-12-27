@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { daysBetween, formatDate, lastDone, nextDue, relativeDay, status, type Status } from '../domain/schedule'
-import type { LogEntry, Store, Task, TaskPatch } from '../domain/store'
+import type { Deleted, LogEntry, Store, Task, TaskPatch } from '../domain/store'
 import { formatInterval } from '../intent/execute'
 import { MAX_INTERVAL } from '../intent/schema'
 
@@ -9,11 +9,12 @@ interface Props {
   store: Store
   log: LogEntry[]
   now: Date
-  onDone: (taskId: string, at?: Date) => void
+  /** `gone` is the chore as it was, when it was deleted elsewhere: it comes back with the change. */
+  onDone: (taskId: string, at?: Date, gone?: Deleted) => void
   onDelete: (task: Task) => void
   onRemoveEntry: (task: Task, entry: LogEntry) => void
   onAdd: (input: { name: string; intervalDays?: number }) => void
-  onEdit: (task: Task, patch: TaskPatch) => void
+  onEdit: (task: Task, patch: TaskPatch, gone?: Deleted) => void
   onExample: (text: string) => void
 }
 
@@ -97,6 +98,15 @@ const NO_DRAFT: Draft = { schedule: {}, pastDay: '' }
 
 const everyOf = (task: Task): string => (task.intervalDays ? String(task.intervalDays) : '')
 
+/** The draft with this in one field. */
+export function writeField(task: Task, draft: ScheduleDraft, field: 'name' | 'every', value: string): ScheduleDraft {
+  const stored = field === 'name' ? task.name : everyOf(task)
+  const shown = draft[field] ?? stored
+  // What was written may have been saved from elsewhere meanwhile: the writing begins again from it.
+  const from = shown === stored ? shown : draft.from?.[field] ?? shown
+  return { ...draft, [field]: value, from: { ...draft.from, [field]: from } }
+}
+
 /**
  * The update for the fields the user actually edited. Untouched fields are left out, so a
  * change made meanwhile (a sentence in the composer) is never overwritten by a stale form. Nor is
@@ -126,9 +136,7 @@ export const passKey = (entry: LogEntry, rank: number) => `${entry.at} ${rank}`
 type RowActions = Pick<Props, 'now' | 'onDone' | 'onDelete' | 'onRemoveEntry' | 'onEdit'>
 
 /** The open chore, as it was before it was deleted elsewhere. */
-interface Seen {
-  task: Task
-  entries: LogEntry[]
+interface Seen extends Deleted {
   /** Its place in the list. */
   rank: number
 }
@@ -150,7 +158,7 @@ function History({ task, log, gone, now, draft: { schedule, pastDay }, onDraft, 
   const every = schedule.every ?? everyOf(task)
   const name = schedule.name ?? task.name
   const write = (field: 'name' | 'every', value: string) =>
-    onDraft({ pastDay, schedule: { ...schedule, [field]: value, from: { [field]: field === 'name' ? name : every, ...schedule.from } } })
+    onDraft({ pastDay, schedule: writeField(task, schedule, field, value) })
   const [deleting, setDeleting] = useState(false)
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
   const shown = showAll ? entries : entries.slice(0, 6)
@@ -375,7 +383,6 @@ export function TaskList({ tasks: stored, store, log: storedLog, now, onDone, on
   const gone = last && rank < 0 && last.task.id === openId && isWritten(last.task) ? last : undefined
   const tasks = gone ? [...stored.slice(0, gone.rank), gone.task, ...stored.slice(gone.rank)] : stored
   const log = gone ? [...storedLog, ...gone.entries] : storedLog
-  const putBack = () => gone && store.restoreTask(gone.task, gone.entries)
   const board = useRef<HTMLElement>(null)
   const rows = useRef(new Map<string, HTMLLIElement>())
   const positions = useRef(new Map<string, number>())
@@ -433,10 +440,10 @@ export function TaskList({ tasks: stored, store, log: storedLog, now, onDone, on
       log={log}
       now={now}
       gone={task === gone?.task}
-      onDone={(id, at) => { if (id === gone?.task.id) putBack(); onDone(id, at) }}
+      onDone={(id, at) => onDone(id, at, id === gone?.task.id ? gone : undefined)}
       onDelete={(deleted) => { setDraft(NO_DRAFT); onDelete(deleted); board.current?.focus() }}
       onRemoveEntry={onRemoveEntry}
-      onEdit={(edited, patch) => { putBack(); onEdit(edited, patch) }}
+      onEdit={(edited, patch) => onEdit(edited, patch, edited === gone?.task ? gone : undefined)}
       open={openId === task.id}
       next={task.id === nextId}
       draft={draft}

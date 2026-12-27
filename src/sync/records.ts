@@ -99,3 +99,16 @@ export function mergeChore(base: Chore | undefined, mine: Chore, theirs: Chore):
     log,
   }
 }
+
+/**
+ * The name and the schedule of a version that was set aside. The history is the same in both when
+ * that is done (see `mergeChore`): what was logged or removed since stays.
+ */
+export const putBack = (current: Chore, { name, intervalDays, aliases }: Chore): Chore => ({
+  id: current.id,
+  name,
+  aliases: [...new Set([...current.aliases, ...aliases])],
+  ...(intervalDays === undefined ? {} : { intervalDays }),
+  createdAt: current.createdAt,
+  log: current.log,
+})

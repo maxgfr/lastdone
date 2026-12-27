@@ -257,6 +257,88 @@ it('keeps two chores that files gave the same id, each with its history', async 
   expect([...phone.values()].map(({ name }) => name).sort()).toEqual(names())
 })
 
+/** One chore under an id given by a file, which may not say when it was made. */
+const file = (name: string, createdAt: string | undefined, ...log: string[]) =>
+  JSON.stringify({ version: 1, tasks: [{ id: '1', name, aliases: [], ...(createdAt ? { createdAt } : {}) }], log: log.map((at) => ({ taskId: '1', at })) })
+const OTHER = '2026-11-02T09:00:00.000Z'
+const EPOCH = new Date(0).toISOString()
+async function joinPhone() {
+  await ok(phoneKeep.configure(TARGET))
+  await ok(keep.useSetupCode(await phoneKeep.setupCode()))
+  await ok(phoneKeep.sync())
+}
+
+it('does not take two chores for one because neither file says when it was made', async () => {
+  store.importJSON(file('Water the plants', undefined, DAY))
+  phone.set('chores/1', { id: '1', name: 'Change the sheets', aliases: [], createdAt: EPOCH, log: [OTHER] })
+  await joinPhone()
+  expect(names()).toEqual(['Change the sheets', 'Water the plants'])
+  expect(store.history(idOf('Water the plants')).map(({ at }) => at)).toEqual([DAY])
+  expect(onPhone('Change the sheets')?.log).toEqual([OTHER])
+})
+
+it('takes one creation date written in two ways for the same', async () => {
+  store.importJSON(file('Water the plants', '2026-11-01T08:00:00Z', DAY))
+  phone.set('chores/1', { id: '1', name: 'Water the plants', aliases: [], createdAt: '2026-11-01T08:00:00.000Z', log: [DAY] })
+  await joinPhone()
+  expect(names()).toEqual(['Water the plants'])
+  expect(phone.size).toBe(1)
+})
+
+it('puts no date on another chore when a file reuses an id', async () => {
+  store.importJSON(file('Water the plants', DAY, DAY))
+  await ok(keep.configure(TARGET))
+  await ok(phoneKeep.useSetupCode(await keep.setupCode()))
+  store.importJSON(file('Change the sheets', OTHER, OTHER))
+  await phoneChanges('Water the plants', { log: [DAY, '2026-12-22T09:00:00.000Z'] })
+  await ok(keep.sync())
+  await ok(phoneKeep.sync())
+  expect(names()).toEqual(['Change the sheets', 'Water the plants'])
+  expect(store.history(idOf('Water the plants'))).toHaveLength(2)
+  expect(onPhone('Change the sheets')?.log).toEqual([OTHER])
+})
+
+it('undoes nothing on another chore that took the id', async () => {
+  store.importJSON(file('Change the sheets', OTHER, OTHER))
+  phone.set('chores/1', { id: '1', name: 'Water the plants', aliases: [], createdAt: DAY, log: [DAY] })
+  const { removeEntry } = await import('../intent/execute')
+  const reply = removeEntry(store, store.tasks[0]!, store.log[0]!)
+  await joinPhone()
+  expect(reply.undo!()).toMatchObject({ tone: 'warn' })
+  await ok(keep.sync())
+  await ok(phoneKeep.sync())
+  expect(store.history(idOf('Water the plants')).map(({ at }) => at)).toEqual([DAY])
+  expect(onPhone('Water the plants')?.log).toEqual([DAY])
+})
+
+it('puts back the name that was set aside, and not the history it had then', async () => {
+  await shared()
+  const plants = idOf('Water the plants')
+  store.logDone(plants, new Date(DAY))
+  await ok(keep.sync())
+  await ok(phoneKeep.sync())
+  store.updateTask(plants, { name: 'Water the balcony' })
+  await phoneChanges('Water the plants', { name: 'Water the garden' })
+  await ok(keep.sync())
+  const [shown] = names().filter((name) => name.startsWith('Water'))
+  const other = shown === 'Water the garden' ? 'Water the balcony' : 'Water the garden'
+
+  const later = '2026-12-22T09:00:00.000Z'
+  store.removeEntry(store.history(plants)[0]!)
+  store.logDone(plants, new Date(later))
+  await ok(keep.sync())
+  await keep.restoreAside(keep.state.aside[0]!.id)
+  await ok(keep.sync())
+  await ok(phoneKeep.sync())
+  expect(store.getTask(plants)?.name).toBe(other)
+  expect(store.history(plants).map(({ at }) => at)).toEqual([later])
+  expect(onPhone(other)?.log).toEqual([later])
+  // The one it replaced can be put back in its turn.
+  await keep.restoreAside(keep.state.aside[0]!.id)
+  expect(store.getTask(plants)?.name).toBe(shown)
+  expect(store.history(plants).map(({ at }) => at)).toEqual([later])
+})
+
 it('does not insist when the storage stops answering before the lost chores are back', async () => {
   await shared()
   await overwrite('{"version":1,"tasks":[{"id":')

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { Store, type KeyValue } from '../domain/store'
-import { addChore, editChore, execute, formatInterval } from './execute'
+import { Store, type KeyValue, type Task } from '../domain/store'
+import { addChore, editChore, execute, formatInterval, putBack, type Reply } from './execute'
 import type { Intent } from './schema'
 
 const memory = (): KeyValue => {
@@ -202,6 +202,40 @@ describe('a chore deleted in another tab', () => {
     const reply = execute({ action: 'log', task: task.name, taskId: task.id }, b, now)
     expect(reply).toMatchObject({ tone: 'warn', text: '“Mop the floor” was deleted in another tab or on another device, so nothing was saved.' })
     expect(reply.undo).toBeUndefined()
+  })
+})
+
+describe('a chore deleted elsewhere while it was written in', () => {
+  const deleted = () => {
+    const { store, plants } = setup()
+    store.logDone(plants.id, new Date(2026, 9, 11, 12))
+    const gone = { task: plants, entries: store.history(plants.id) }
+    store.deleteTask(plants.id)
+    return { store, plants, gone }
+  }
+
+  it.each<[string, (store: Store, task: Task) => Reply | undefined]>([
+    ['a rename', (store, task) => editChore(store, task, { name: 'Jardin', aliases: [task.name] })],
+    ['a log', (store, task) => execute({ action: 'log', task: task.name, taskId: task.id }, store, now)],
+    ['a date it had', (store, task) => execute({ action: 'log', task: task.name, taskId: task.id, date: '2026-10-11' }, store, now)],
+    ['nothing else', () => undefined],
+  ])('comes back with %s, and goes when that is undone', (_, change) => {
+    const { store, plants, gone } = deleted()
+    const reply = putBack(store, gone, () => change(store, plants))
+    expect(reply.tone).toBe('ok')
+    expect(store.history(plants.id).length).toBeGreaterThan(0)
+    expect(reply.undo!()).toMatchObject({ tone: 'info', text: 'Undone.' })
+    expect(store.tasks).toEqual([])
+    expect(store.log).toEqual([])
+  })
+
+  it('stays when it was done since', () => {
+    const { store, plants, gone } = deleted()
+    const reply = putBack(store, gone, () => editChore(store, plants, { intervalDays: 3 }))
+    store.logDone(plants.id, now)
+    expect(reply.undo!()).toMatchObject({ tone: 'warn' })
+    expect(store.getTask(plants.id)?.intervalDays).toBe(plants.intervalDays)
+    expect(store.history(plants.id)).toHaveLength(3)
   })
 })
 

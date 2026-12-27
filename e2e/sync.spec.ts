@@ -406,6 +406,10 @@ test('a chore deleted in another tab stays on screen only while something is wri
   await row(page, 'coffee machine').getByRole('button', { name: 'Log it' }).click()
   await expect(history(other, 'coffee machine')).toHaveText([/Dec 24/, /Dec 19/])
   await expect(history(page, 'coffee machine')).toHaveText([/Dec 24/, /Dec 19/])
+
+  // Undone, it is deleted again, as it was.
+  await page.getByRole('button', { name: 'Undo' }).click()
+  for (const tab of [page, other]) await expect(chore(tab, 'coffee machine')).toHaveCount(0)
 })
 
 test('a schedule written after another tab changed it is saved, even back to the first one', async ({ page, context }) => {

@@ -1,6 +1,6 @@
 // Runs an intent against the store, deterministically, and phrases the answer.
 import { daysBetween, formatDate, lastDone, nextDue, relativeDay, status } from '../domain/schedule'
-import { toTaskName, type Store, type Task, type TaskPatch } from '../domain/store'
+import { sameChore, toTaskName, type Deleted, type LogEntry, type Store, type Task, type TaskPatch } from '../domain/store'
 import { parseDay, type Intent } from './schema'
 
 export interface Reply {
@@ -44,6 +44,9 @@ export const settle = (reply: Reply): Reply => reply.check?.() ?? reply
 
 const deletedElsewhere = (name: string): Reply => ({ tone: 'warn', text: `“${name}” was deleted in another tab or on another device, so nothing was saved.` })
 
+/** A sync or an import gave its id to another chore: what was done to this one stays. */
+const otherChore = (name: string): Reply => ({ tone: 'warn', text: `“${name}” has changed on another device or by an import, so nothing was undone.` })
+
 const undone = (check: Reply['check']): Reply => settle({ tone: 'info', text: 'Undone.', ...(check ? { check } : {}) })
 
 /** Takes back several changes as one, last one first. Says so when one of them had to stay. */
@@ -84,12 +87,50 @@ export function editChore(store: Store, task: Task, patch: TaskPatch, text?: (up
       return undone(() => {
         const current = store.getTask(task.id)
         if (!current) return deletedElsewhere(task.name)
+        if (!sameChore(current, updated)) return otherChore(updated.name)
         const kept =
           (patch.name !== undefined && current.name !== task.name) || (patch.intervalDays !== undefined && current.intervalDays !== task.intervalDays)
         return kept ? { tone: 'warn', text: `“${current.name}” has been changed since, so that change was kept.` } : undefined
       })
     },
   })
+}
+
+/** Takes a date out of the history of a chore. */
+export function removeEntry(store: Store, task: Task, entry: LogEntry): Reply {
+  const restore = store.removeEntry(entry, task)
+  return {
+    tone: 'ok',
+    text: `Removed from “${task.name}”: ${formatDate(new Date(entry.at))}.`,
+    undo: () => undoEntry(store, task, restore),
+  }
+}
+
+function undoEntry(store: Store, task: Task, undo: () => void): Reply {
+  const current = store.getTask(task.id)
+  if (current && !sameChore(current, task)) return otherChore(task.name)
+  undo()
+  return undone(undefined)
+}
+
+/**
+ * Puts a chore that was deleted elsewhere back with its history, for a `change` that was being
+ * written in it. They are one change: undoing it deletes the chore again.
+ */
+export function putBack(store: Store, { task, entries }: Deleted, change: () => Reply | undefined): Reply {
+  store.restoreTask(task, entries)
+  const reply = change() ?? { tone: 'ok', text: `“${task.name}” is back on the board.` }
+  return {
+    ...reply,
+    undo: () => {
+      reply.undo?.()
+      store.removeNew(task, entries)
+      return undone(() => {
+        const current = store.getTask(task.id)
+        return current && { tone: 'warn', text: `“${current.name}” has been changed or done since, so it was kept.` }
+      })
+    },
+  }
 }
 
 function unknownTask(intent: Intent): Reply {
@@ -120,7 +161,7 @@ export function execute(intent: Intent, store: Store, now = new Date(), options:
       if (at > now) return { tone: 'warn', text: 'That date is in the future, so nothing was logged.' }
       const before = store.log.length
       const entry = store.logDone(task.id, at)
-      const undo = store.log.length > before ? { undo: () => (store.removeEntry(entry), undone(undefined)) } : {}
+      const undo = store.log.length > before ? { undo: () => undoEntry(store, task, () => store.removeEntry(entry, task)) } : {}
       const when = daysBetween(now, at) === 0 ? 'today' : `${relativeDay(at, now)}, on ${formatDate(at, now)}`
       const due = describeDue(task, store, now)
       return settle({

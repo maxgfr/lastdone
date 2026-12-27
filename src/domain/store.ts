@@ -249,6 +249,23 @@ export function parseExport(text: string): Data {
 const sameTask = (a: Task, b: Task) =>
   a.name === b.name && a.intervalDays === b.intervalDays && a.aliases.join('\n') === b.aliases.join('\n')
 
+/**
+ * Whether two chores under one id are the same chore: a file written by hand can give the id of one
+ * to another. Told by when they were made or, when a file did not say it, by a name in common.
+ */
+export function sameChore(a: Task, b: Task): boolean {
+  const [madeA, madeB] = [Date.parse(a.createdAt), Date.parse(b.createdAt)]
+  if (madeA && madeB) return madeA === madeB
+  const names = new Set([a.name, ...a.aliases].map(normalize))
+  return [b.name, ...b.aliases].some((name) => names.has(normalize(name)))
+}
+
+/** A chore that is no longer on the board, with its history. */
+export interface Deleted {
+  task: Task
+  entries: LogEntry[]
+}
+
 export interface TaskPatch {
   name?: string
   /** null removes the schedule. */
@@ -518,12 +535,13 @@ export class Store {
     )
   }
 
-  /** Undo of addTask: takes the chore out again, unless it has been changed or done since. */
-  removeNew(created: Task) {
+  /** Undo of addTask and restoreTask: takes the chore out again, unless it has been changed or done since. */
+  removeNew(created: Task, entries: LogEntry[] = []) {
+    const dates = (log: LogEntry[]) => log.filter((e) => e.taskId === created.id).map((e) => e.at).sort().join()
     this.commit((data) => {
       const task = data.tasks.find((t) => t.id === created.id)
-      if (!task || !sameTask(task, created) || data.log.some((e) => e.taskId === created.id)) return data
-      return { ...data, tasks: data.tasks.filter((t) => t !== task) }
+      if (!task || !sameTask(task, created) || dates(data.log) !== dates(entries)) return data
+      return { ...data, tasks: data.tasks.filter((t) => t !== task), log: data.log.filter((e) => e.taskId !== created.id) }
     })
   }
 
@@ -556,6 +574,7 @@ export class Store {
       const was = before
       const made = patched(was)
       edit((current) => {
+        if (!sameChore(current, made)) return current
         const next: Task = { ...current }
         if (current.name === made.name) next.name = was.name
         if (current.aliases.join('\n') === made.aliases.join('\n')) next.aliases = was.aliases
@@ -571,7 +590,7 @@ export class Store {
 
   /** Deletes a chore and its history. Returns the undo, which brings back all that was really deleted. */
   deleteTask(id: string): () => void {
-    let deleted: { task: Task; entries: LogEntry[] } | undefined
+    let deleted: Deleted | undefined
     this.commit((data) => {
       const task = data.tasks.find((t) => t.id === id)
       if (!task) return data
@@ -598,20 +617,22 @@ export class Store {
 
   /**
    * Removes one log entry, and only one: earlier versions could log the same day twice.
-   * Returns the undo.
+   * Returns the undo. Neither does anything once a sync or an import gave the id to another chore
+   * than `task`.
    */
-  removeEntry(entry: LogEntry): () => void {
+  removeEntry(entry: LogEntry, task = this.getTask(entry.taskId)): () => void {
+    const isThere = (data: Data) => data.tasks.some((t) => t.id === entry.taskId && (!task || sameChore(t, task)))
     const same = (e: LogEntry) => e.taskId === entry.taskId && e.at === entry.at
     const count = (log: LogEntry[]) => log.filter(same).length
     // Counted, so that the change met twice removes one entry all the same.
     const before = count(this.data.log)
     this.commit((data) => {
-      const at = count(data.log) >= before ? data.log.findLastIndex(same) : -1
+      const at = isThere(data) && count(data.log) >= before ? data.log.findLastIndex(same) : -1
       return at < 0 ? data : { ...data, log: data.log.filter((_, i) => i !== at) }
     })
     return () =>
       this.commit((data) =>
-        count(data.log) < before && data.tasks.some((t) => t.id === entry.taskId) ? { ...data, log: [...data.log, entry] } : data,
+        count(data.log) < before && isThere(data) ? { ...data, log: [...data.log, entry] } : data,
       )
   }
 
@@ -639,7 +660,16 @@ export class Store {
    * Throws without touching anything if invalid.
    */
   importJSON(text: string) {
-    const data = parseExport(text)
+    const file = parseExport(text)
+    // An id that is another chore here: on the other devices, the two would be taken for one.
+    const taken = file.tasks.filter((task) => this.data.tasks.some((t) => t.id === task.id && !sameChore(t, task)))
+    const ids = new Map(taken.map(({ id }) => [id, newId()]))
+    const idOf = (id: string) => ids.get(id) ?? id
+    const data: Data = {
+      ...file,
+      tasks: file.tasks.map((task) => ({ ...task, id: idOf(task.id) })),
+      log: file.log.map((entry) => ({ ...entry, taskId: idOf(entry.taskId) })),
+    }
     this.commit(() => data, true)
   }
 }
