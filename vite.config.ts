@@ -2,11 +2,17 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { localkeepCourier } from 'localkeep/vite'
+
+// Only names the chunk of the encryption `pqbox-<hash>.js`. The page of localkeep that calls the storage is for sites
+// whose policy forbids it: this one has none.
+const { name, outputOptions } = localkeepCourier()
 
 export default defineConfig({
   base: '/',
   plugins: [
     react(),
+    { name, outputOptions },
     VitePWA({
       // The new version waits until the user takes it, so old and new files never mix.
       registerType: 'prompt',
@@ -34,14 +40,20 @@ export default defineConfig({
         // App shell only: model weights live in WebLLM's own Cache Storage.
         globPatterns: ['**/*.{js,css,html,svg,webmanifest}', '**/*-latin-*.woff2', '**/*-latin-ext-*.woff2'],
         // WebLLM's runtime (~6 MB, main thread and worker) is cached on first use, not on install.
+        // So is the encryption of the sync, for whoever sets it up.
         // move.html copies the data of the former address, and search engines read the others: they always come from the network.
-        globIgnores: ['**/lib-*.js', '**/worker-*.js', 'notification-click.js', 'move.html', 'about/**'],
+        globIgnores: ['**/lib-*.js', '**/worker-*.js', '**/pqbox-*.js', 'notification-click.js', 'move.html', 'about/**'],
         navigateFallbackDenylist: [/^\/move\.html/, /^\/about(\/|$)/, /^\/(robots\.txt|sitemap\.xml|og\.png)$/],
         runtimeCaching: [
           {
             urlPattern: /\/assets\/(lib|worker)-[\w-]+\.js$/,
             handler: 'CacheFirst',
             options: { cacheName: 'lastdone-webllm-runtime', expiration: { maxEntries: 6 } },
+          },
+          {
+            urlPattern: /\/pqbox-[\w-]+\.js$/,
+            handler: 'CacheFirst',
+            options: { cacheName: 'pqbox' },
           },
         ],
       },

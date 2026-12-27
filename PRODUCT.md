@@ -16,7 +16,7 @@ lastdone answers "when did I last do X?" and nudges when a recurring task is due
 
 ## Positioning
 
-A language model runs inside the browser (WebLLM on WebGPU) and only translates a sentence into a structured intent; the app executes it deterministically. Everything is local: no backend, no account, no API key, data never leaves the device.
+A language model runs inside the browser (WebLLM on WebGPU) and only translates a sentence into a structured intent; the app executes it deterministically. Everything is local: no backend, no account, no API key. Data never leaves the device on its own; the user may set up a storage of their own, which only receives an encrypted copy.
 
 ## Operating Context
 
@@ -29,14 +29,14 @@ A language model runs inside the browser (WebLLM on WebGPU) and only translates 
 
 - Tasks have a name, aliases and an optional interval in days; the log is append-only.
 - Status per task: ok, soon, overdue. List sorted by urgency.
-- Storage is in the browser only (IndexedDB for chores and history, localStorage for settings), with JSON export/import.
+- Storage is in the browser only (IndexedDB for chores and history, localStorage for settings), with JSON export/import, and an optional copy on a storage of the user's own (localkeep, off by default).
 - Input understood in French and English; all interface copy is in English.
-- Out of scope: sync, accounts, push notifications while closed, remote LLM providers.
+- Out of scope: accounts, a server of ours, push notifications while closed, remote LLM providers.
 
 ## Brand Commitments
 
 - Name: lastdone (lowercase).
-- Everything stays local; the UI should make that felt, not just claimed.
+- Everything stays local unless the user sets up their own storage; the UI should make that felt, not just claimed.
 - The task list leads the home screen; the sentence input is docked at the bottom.
 - Anti-references: gamified habit trackers (streaks, confetti, guilt), AI chatbot looks (bubbles everywhere, sparkles, assistant persona), generic SaaS todo apps (checkbox lists, blue buttons, cards on gray).
 - The author asked for creativity.

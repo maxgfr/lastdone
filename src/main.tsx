@@ -9,6 +9,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { registerSW } from 'virtual:pwa-register'
 import { App } from './App'
+import { sync } from './sync/switch'
 
 const root = createRoot(document.getElementById('root')!)
 const render = (onUpdate?: () => void) =>
@@ -21,3 +22,6 @@ const render = (onUpdate?: () => void) =>
 // A new version waits for a tap: reloading by itself would wipe a sentence being typed.
 const update = registerSW({ immediate: true, onNeedRefresh: () => render(() => void update()) })
 render()
+
+// Offline before it was ever cached: the next change, or Settings, tries again.
+if (sync.isSetUp()) sync.load().catch(() => {})

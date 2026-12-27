@@ -1097,6 +1097,29 @@ svg {
   font-size: 0.9375rem;
 }
 
+.settings__panel {
+  justify-self: stretch;
+}
+
+.settings__panel:empty {
+  display: none;
+}
+
+/* localkeep's panel, on this board: its own rules live in its shadow root, which these win over. */
+localkeep-panel {
+  --lk-accent: var(--ink);
+  --lk-on-accent: var(--paper);
+  --lk-bg: var(--paper);
+  --lk-fg: var(--ink);
+  --lk-muted: var(--ink-2);
+  --lk-line: var(--ink-3);
+  --lk-danger: var(--red);
+  --lk-radius: var(--radius);
+  --lk-font: var(--font-text);
+  margin-top: 1rem;
+  padding: 0;
+}
+
 .settings__footer a {
   display: inline-block;
   padding-block: 0.3rem;

@@ -275,8 +275,8 @@ export class Store {
 
   constructor(
     private storage: KeyValue | undefined = browserStorage(),
-    /** Called after each write, to tell the other tabs. */
-    private onWritten?: () => void,
+    /** Called after each write, to tell the other tabs. `byUser` is false for what a sync brought. */
+    private onWritten?: (byUser: boolean) => void,
   ) {
     const { raw, data, error } = this.load()
     this.data = data
@@ -365,7 +365,7 @@ export class Store {
       settle: () => {
         this.unsaved = this.unsaved.filter((change) => !changes.includes(change))
         this.stored = { raw: entries[STORAGE_KEY] ?? raw, data }
-        if (changes.length) this.onWritten?.()
+        if (changes.length) this.onWritten?.(true)
         if (elsewhere) this.data = this.unsaved.reduce((d, change) => change.apply(d), data)
         this.setNotSaved(false, elsewhere)
       },
@@ -420,6 +420,44 @@ export class Store {
       this.pending = Promise.resolve(false)
       this.setNotSaved(this.unsaved.length > 0)
     }
+  }
+
+  /**
+   * For the sync: gives `change` what is stored right now, all that was changed here included, and
+   * stores what it returns. Rejects when the data cannot be read or written: a sync that took an
+   * unreadable board for an empty one would delete it everywhere.
+   */
+  async exchange(change: (stored: Data) => Data | undefined): Promise<void> {
+    const { storage } = this
+    // What replaces the main storage for a time does not hold the chores that are in it.
+    if (typeof storage?.update !== 'function') throw new Error('this browser did not open its main storage: reload the page')
+    this.sync()
+    if (!(await this.saved())) throw new Error('this browser refused to save the last changes')
+    let written = false
+    await storage.update(STORAGE_KEY, (raw) => {
+      const next = change(raw === null ? empty() : parseData(JSON.parse(raw)))
+      written = next !== undefined
+      const entries: Record<string, string> = {}
+      if (next) entries[STORAGE_KEY] = JSON.stringify(next)
+      return entries
+    })
+    if (!written) return
+    this.onWritten?.(false)
+    this.sync()
+    await this.saved()
+  }
+
+  /** Whether unreadable data has been set aside after `date`. */
+  lostAfter(date: Date): boolean {
+    return this.copies().some(({ savedAt, text }) => {
+      if (savedAt <= date) return false
+      try {
+        parseData(JSON.parse(text))
+        return false
+      } catch {
+        return true
+      }
+    })
   }
 
   private commit(apply: Change['apply'], keepCopy = false) {

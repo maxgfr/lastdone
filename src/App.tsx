@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { byUrgency, formatDate, status } from './domain/schedule'
-import { keepStorage, openStorage } from './domain/idb'
-import { NOT_SAVED, STORAGE_KEY, Store, type LogEntry, type Task, type TaskPatch } from './domain/store'
+import { storage, store } from './domain/board'
+import { NOT_SAVED, type LogEntry, type Task, type TaskPatch } from './domain/store'
 import { addChore, editChore, execute, undoAll, type Reply } from './intent/execute'
 import { parseRules } from './intent/rules'
 import type { Intent } from './intent/schema'
@@ -31,17 +31,6 @@ function writeSetting(key: string, value: string) {
 }
 
 const savedModel = readSetting(MODEL_KEY)
-// Two tabs, or a tab and the installed app: each tells the others when it has written.
-const tabs = 'BroadcastChannel' in window ? new BroadcastChannel(STORAGE_KEY) : undefined
-const storage = await openStorage()
-let askedToKeep = false
-const store = new Store(storage, () => {
-  tabs?.postMessage('written')
-  // Once there is something to lose, and once per visit: some browsers ask the user.
-  if (!askedToKeep) void keepStorage()
-  askedToKeep = true
-})
-if (tabs) tabs.onmessage = store.sync
 const engine = new LlmEngine(MODELS.some((m) => m.id === savedModel) ? (savedModel as ModelId) : DEFAULT_MODEL)
 
 /** Ticks every minute so relative dates and statuses roll over (midnight included). */

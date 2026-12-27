@@ -200,7 +200,7 @@ describe('a chore deleted in another tab', () => {
     const b = new Store(storage)
     a.deleteTask(task.id)
     const reply = execute({ action: 'log', task: task.name, taskId: task.id }, b, now)
-    expect(reply).toMatchObject({ tone: 'warn', text: '“Mop the floor” was deleted in another tab, so nothing was saved.' })
+    expect(reply).toMatchObject({ tone: 'warn', text: '“Mop the floor” was deleted in another tab or on another device, so nothing was saved.' })
     expect(reply.undo).toBeUndefined()
   })
 })

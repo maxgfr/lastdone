@@ -1,6 +1,6 @@
 # lastdone
 
-When did I last water the plants? lastdone keeps track of recurring chores and tells you when each one is due again. You talk to it in plain sentences, and a small language model running in your browser turns each sentence into an action. There is no backend, no account and no API key: your data stays on your device.
+When did I last water the plants? lastdone keeps track of recurring chores and tells you when each one is due again. You talk to it in plain sentences, and a small language model running in your browser turns each sentence into an action. There is no backend, no account and no API key: your data stays on your device, unless you set up [your own storage](#your-own-storage-optional).
 
 **App:** https://lastdone.maxgfr.fr/
 
@@ -47,7 +47,17 @@ The AI needs WebGPU: recent Chrome or Edge on desktop and Android, and Safari 26
 
 ## Privacy
 
-Chores and their history are stored in your browser (IndexedDB; settings in `localStorage`). Nothing is sent anywhere. The only network requests are the app itself and, if you turn the AI on, the model files from Hugging Face. Use **Settings → Export JSON** to back up or move your data, since clearing site data deletes it. An import replaces what is there; the previous data stays in the browser as a copy that Settings can restore or download.
+Chores and their history are stored in your browser (IndexedDB; settings in `localStorage`). Nothing leaves this device unless you set up your own storage; it is then encrypted first. The only other network requests are the app itself and, if you turn the AI on, the model files from Hugging Face. Use **Settings → Export JSON** to back up or move your data, since clearing site data deletes it. An import replaces what is there; the previous data stays in the browser as a copy that Settings can restore or download.
+
+## Your own storage (optional)
+
+Settings can keep a copy on a storage of your own (GitHub, GitLab, Codeberg, S3, WebDAV or a folder of yours, synced by Google Drive or iCloud for example), with [localkeep](https://github.com/maxgfr/localkeep), and share it between your devices. Off until you set it up: nothing of it runs before that, and the encryption (about 350 kB) is only downloaded then.
+
+- **Kept there:** every chore, with its schedule and its whole history. **Not kept:** the choice of model, notifications, and the copies set aside before an import.
+- Two devices that changed the same chore keep the dates of both. When both changed its name or its schedule, one version shows and the other can be put back from the panel. If one of them was also done meanwhile, both histories stay: the other name still works in your sentences, and the shorter schedule counts.
+- What one device deletes goes everywhere, unless another one changed it meanwhile: it is kept then, with its history. A chore that you are editing is not taken away from you.
+- An import replaces the chores of every device that shares the storage.
+- The setup code is all it takes to read the copy: keep it like a password.
 
 ## Development
 
@@ -59,6 +69,7 @@ pnpm dev        # http://localhost:5173/
 pnpm test       # Vitest
 pnpm typecheck
 pnpm build      # static site in dist/
+pnpm e2e        # Playwright, on the build
 ```
 
 Each push to `main` is built and deployed to GitHub Pages by `.github/workflows/deploy.yml`.

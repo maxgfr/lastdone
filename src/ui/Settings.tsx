@@ -1,6 +1,8 @@
 import { useRef, useState, useSyncExternalStore, type ChangeEvent } from 'react'
 import { NOT_SAVED, parseExport, type Copy, type Store } from '../domain/store'
 import { formatDay } from '../intent/schema'
+import { SyncPanel } from '../sync/SyncPanel'
+import { sync } from '../sync/switch'
 import { MODELS, onMeteredConnection, type EngineState, type ModelId } from '../llm/engine'
 import { buildIcs } from './ics'
 
@@ -156,7 +158,7 @@ export function Settings({ store, llm, webgpu, now, onModel, onEnableAi }: Props
       <section className="settings__section" aria-labelledby="s-data">
         <h3 id="s-data">Your data</h3>
         <p className="settings__text">
-          {summary(data)}, stored only in this browser. Clearing site data erases them, so keep an export.
+          {summary(data)}, stored in this browser. Clearing site data erases them, so keep an export or set up your own storage.
         </p>
         <div className="settings__row">
           <button type="button" className="button" onClick={() => download(`lastdone-${formatDay(now)}.json`, 'application/json', store.exportJSON())}>
@@ -167,7 +169,7 @@ export function Settings({ store, llm, webgpu, now, onModel, onEnableAi }: Props
         </div>
         {confirmImport && (
           <div className="settings__confirm" role="alert">
-            <p>Importing replaces everything on this device with the file’s content.</p>
+            <p>Importing replaces everything on this device{sync.isSetUp() && ', and on those that share your storage,'} with the file’s content.</p>
             <p>It holds {summary(parseExport(confirmImport))}.{data.tasks.length > 0 && ' What you have now is kept as a copy below.'}</p>
             <div className="settings__row">
               <button type="button" className="button button--danger" onClick={runImport}>Replace my data</button>
@@ -195,6 +197,7 @@ export function Settings({ store, llm, webgpu, now, onModel, onEnableAi }: Props
             </ul>
           </>
         )}
+        <SyncPanel />
       </section>
 
       <p className="settings__footer">

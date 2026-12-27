@@ -161,6 +161,23 @@ describe('openStorage, when things go wrong', () => {
     expect(stored.copies()).toEqual([])
   })
 
+  it('gives a sync nothing while the last changes are refused, and all of them after', async () => {
+    const factory = new IDBFactory()
+    const store = new Store(await openStorage(factory, legacyStorage()))
+    const refused = vi.spyOn(FakeObjectStore.prototype, 'put').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    store.addTask({ name: 'Mop the floor' })
+    await expect(store.exchange(() => undefined)).rejects.toThrow('refused to save')
+    refused.mockRestore()
+    const given: string[] = []
+    await store.exchange((stored) => {
+      given.push(...stored.tasks.map((t) => t.name))
+      return undefined
+    })
+    expect(given).toEqual(['Mop the floor'])
+  })
+
   it('imports and keeps the copy in one step: refused together, written together', async () => {
     const factory = new IDBFactory()
     const store = new Store(await openStorage(factory, legacyStorage()))

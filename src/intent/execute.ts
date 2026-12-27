@@ -42,7 +42,7 @@ export function describeDue(task: Task, store: Store, now: Date): string | undef
 /** The reply once the outcome is known: the one `check` finds, or the reply itself. */
 export const settle = (reply: Reply): Reply => reply.check?.() ?? reply
 
-const deletedElsewhere = (name: string): Reply => ({ tone: 'warn', text: `“${name}” was deleted in another tab, so nothing was saved.` })
+const deletedElsewhere = (name: string): Reply => ({ tone: 'warn', text: `“${name}” was deleted in another tab or on another device, so nothing was saved.` })
 
 const undone = (check: Reply['check']): Reply => settle({ tone: 'info', text: 'Undone.', ...(check ? { check } : {}) })
 

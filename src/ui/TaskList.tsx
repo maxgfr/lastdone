@@ -84,20 +84,33 @@ function Marks({ task, log }: { task: Task; log: LogEntry[] }) {
 export interface ScheduleDraft {
   name?: string
   every?: string
+  /** The chore when the writing began. */
+  from?: Task
 }
+
+/** What is being written in the open chore. */
+interface Draft {
+  schedule: ScheduleDraft
+  pastDay: string
+}
+const NO_DRAFT: Draft = { schedule: {}, pastDay: '' }
+
+const everyOf = (task: Task): string => (task.intervalDays ? String(task.intervalDays) : '')
 
 /**
  * The update for the fields the user actually edited. Untouched fields are left out, so a
- * change made meanwhile (a sentence in the composer) is never overwritten by a stale form.
+ * change made meanwhile (a sentence in the composer) is never overwritten by a stale form. Nor is
+ * it by a field that was put back as it was.
  */
 export function schedulePatch(task: Task, draft: ScheduleDraft): TaskPatch {
   const patch: TaskPatch = {}
+  const { from = task } = draft
   const name = draft.name?.trim()
-  if (name && name !== task.name) {
+  if (name && name !== task.name && name !== from.name) {
     patch.name = name
     patch.aliases = [...new Set([...task.aliases, task.name])]
   }
-  if (draft.every !== undefined) {
+  if (draft.every !== undefined && (from === task || draft.every !== everyOf(from))) {
     const days = Number(draft.every)
     patch.intervalDays = draft.every.trim() && days >= 1 ? Math.round(days) : null
   }
@@ -112,23 +125,28 @@ export const passKey = (entry: LogEntry, rank: number) => `${entry.at} ${rank}`
 
 type RowActions = Pick<Props, 'store' | 'now' | 'onDone' | 'onDelete' | 'onRemoveEntry' | 'onEdit'>
 
-function History({ task, store, now, onDone, onDelete, onRemoveEntry, onEdit }: RowActions & { task: Task }) {
+interface Drafted {
+  /** Kept by the list: a change of schedule made elsewhere moves the row to another group. */
+  draft: Draft
+  onDraft: (draft: Draft) => void
+}
+
+function History({ task, store, now, draft: { schedule, pastDay }, onDraft, onDone, onDelete, onRemoveEntry, onEdit }: RowActions & Drafted & { task: Task }) {
   const entries = store.history(task.id)
   const history = useRef<HTMLElement>(null)
   const [confirming, setConfirming] = useState<string | undefined>()
   const [showAll, setShowAll] = useState(false)
-  const [draft, setDraft] = useState<ScheduleDraft>({})
-  const every = draft.every ?? (task.intervalDays ? String(task.intervalDays) : '')
-  const name = draft.name ?? task.name
-  const [pastDay, setPastDay] = useState('')
+  const every = schedule.every ?? everyOf(task)
+  const name = schedule.name ?? task.name
+  const write = (change: ScheduleDraft) => onDraft({ pastDay, schedule: { from: task, ...schedule, ...change } })
   const [deleting, setDeleting] = useState(false)
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
   const shown = showAll ? entries : entries.slice(0, 6)
 
   const saveSchedule = (event: FormEvent) => {
     event.preventDefault()
-    onEdit(task, schedulePatch(task, draft))
-    setDraft({})
+    onEdit(task, schedulePatch(task, schedule))
+    onDraft({ schedule: {}, pastDay })
   }
 
   const logPastDay = (event: FormEvent) => {
@@ -136,11 +154,11 @@ function History({ task, store, now, onDone, onDelete, onRemoveEntry, onEdit }: 
     const [y, m, d] = pastDay.split('-').map(Number)
     if (!y || !m || !d) return
     onDone(task.id, new Date(y, m - 1, d, 12))
-    setPastDay('')
+    onDraft({ schedule, pastDay: '' })
   }
 
   return (
-    <div className="details" id={`details-${task.id}`}>
+    <div className="details" id={`details-${task.id}`} data-unsaved={pastDay || Object.keys(schedulePatch(task, schedule)).length ? task.id : undefined}>
       <section ref={history} tabIndex={-1} className="details__block" aria-label="History">
         <h3 className="details__title">History</h3>
         {entries.length === 0 ? (
@@ -178,7 +196,7 @@ function History({ task, store, now, onDone, onDelete, onRemoveEntry, onEdit }: 
         <form className="inline-form" onSubmit={logPastDay}>
           <label className="field">
             <span className="field__label">Done on another day</span>
-            <input type="date" max={today} value={pastDay} onChange={(e) => setPastDay(e.target.value)} required />
+            <input type="date" max={today} value={pastDay} onChange={(e) => onDraft({ schedule, pastDay: e.target.value })} required />
           </label>
           <button type="submit" className="button">Log it</button>
         </form>
@@ -188,12 +206,12 @@ function History({ task, store, now, onDone, onDelete, onRemoveEntry, onEdit }: 
         <h3 className="details__title">Schedule</h3>
         <label className="field">
           <span className="field__label">Name</span>
-          <input value={name} dir="auto" onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} required />
+          <input value={name} dir="auto" autoFocus={schedule.name !== undefined} onChange={(e) => write({ name: e.target.value })} required />
         </label>
         <label className="field field--every">
           <span className="field__label">Every</span>
           <span className="field__row">
-            <input type="number" inputMode="numeric" min={1} max={MAX_INTERVAL} value={every} onChange={(e) => setDraft((d) => ({ ...d, every: e.target.value }))} placeholder="—" />
+            <input type="number" inputMode="numeric" min={1} max={MAX_INTERVAL} value={every} autoFocus={schedule.every !== undefined} onChange={(e) => write({ every: e.target.value })} placeholder="—" />
             <span>days</span>
           </span>
           <span className="field__hint">Leave empty for no schedule.</span>
@@ -215,7 +233,7 @@ function History({ task, store, now, onDone, onDelete, onRemoveEntry, onEdit }: 
   )
 }
 
-function Row({ task, log, open, next, onToggle, rowRef, ...actions }: RowActions & {
+function Row({ task, log, open, next, onToggle, rowRef, ...actions }: RowActions & Drafted & {
   task: Task
   log: LogEntry[]
   open: boolean
@@ -271,10 +289,16 @@ function Row({ task, log, open, next, onToggle, rowRef, ...actions }: RowActions
   )
 }
 
-function AddChore({ store, onAdd }: Pick<Props, 'store' | 'onAdd'>) {
-  const [open, setOpen] = useState(false)
-  const [name, setName] = useState('')
-  const [every, setEvery] = useState('')
+interface NewChore {
+  open: boolean
+  name: string
+  every: string
+}
+const NO_CHORE: NewChore = { open: false, name: '', every: '' }
+
+/** `form` is kept by the list: the first chore to come, from another tab or device, moves this one. */
+function AddChore({ store, onAdd, form, onForm }: Pick<Props, 'store' | 'onAdd'> & { form: NewChore; onForm: (form: NewChore) => void }) {
+  const { open, name, every } = form
   const [error, setError] = useState('')
   // The form had the focus: give it back to the button that takes its place.
   const [used, setUsed] = useState(false)
@@ -288,15 +312,13 @@ function AddChore({ store, onAdd }: Pick<Props, 'store' | 'onAdd'>) {
     }
     const days = Number(every)
     onAdd({ name, ...(every && days >= 1 ? { intervalDays: Math.round(days) } : {}) })
-    setName('')
-    setEvery('')
     setError('')
-    setOpen(false)
+    onForm(NO_CHORE)
   }
 
   if (!open) {
     return (
-      <button type="button" className="add-toggle" autoFocus={used} onClick={() => { setOpen(true); setUsed(true) }}>
+      <button type="button" className="add-toggle" autoFocus={used} onClick={() => { onForm({ ...form, open: true }); setUsed(true) }}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
         Add a chore
       </button>
@@ -306,15 +328,15 @@ function AddChore({ store, onAdd }: Pick<Props, 'store' | 'onAdd'>) {
     <form className="add-form" onSubmit={submit}>
       <label className="field add-form__name">
         <span className="field__label">Chore</span>
-        <input value={name} dir="auto" onChange={(e) => { setName(e.target.value); setError('') }} placeholder="Water the plants" required autoFocus />
+        <input value={name} dir="auto" onChange={(e) => { onForm({ ...form, name: e.target.value }); setError('') }} placeholder="Water the plants" required autoFocus />
       </label>
       <label className="field add-form__every">
         <span className="field__label">Every (days)</span>
-        <input type="number" inputMode="numeric" min={1} max={MAX_INTERVAL} value={every} onChange={(e) => setEvery(e.target.value)} placeholder="7" />
+        <input type="number" inputMode="numeric" min={1} max={MAX_INTERVAL} value={every} onChange={(e) => onForm({ ...form, every: e.target.value })} placeholder="7" />
       </label>
       <div className="add-form__actions">
         <button type="submit" className="button button--primary">Add</button>
-        <button type="button" className="text-button" onClick={() => setOpen(false)}>Cancel</button>
+        <button type="button" className="text-button" onClick={() => onForm({ ...form, open: false })}>Cancel</button>
       </div>
       {error && <p className="field__error" role="alert">{error}</p>}
     </form>
@@ -323,6 +345,8 @@ function AddChore({ store, onAdd }: Pick<Props, 'store' | 'onAdd'>) {
 
 export function TaskList({ tasks, store, log, now, onDone, onDelete, onRemoveEntry, onAdd, onEdit, onExample }: Props) {
   const [openId, setOpenId] = useState<string | undefined>()
+  const [draft, setDraft] = useState(NO_DRAFT)
+  const [newChore, setNewChore] = useState(NO_CHORE)
   const board = useRef<HTMLElement>(null)
   const rows = useRef(new Map<string, HTMLLIElement>())
   const positions = useRef(new Map<string, number>())
@@ -386,7 +410,9 @@ export function TaskList({ tasks, store, log, now, onDone, onDelete, onRemoveEnt
       onEdit={onEdit}
       open={openId === task.id}
       next={task.id === nextId}
-      onToggle={() => setOpenId((id) => (id === task.id ? undefined : task.id))}
+      draft={draft}
+      onDraft={setDraft}
+      onToggle={() => { setOpenId((id) => (id === task.id ? undefined : task.id)); setDraft(NO_DRAFT) }}
       rowRef={ref(task.id)}
     />
   )
@@ -403,7 +429,7 @@ export function TaskList({ tasks, store, log, now, onDone, onDelete, onRemoveEnt
       {tasks.length === 0 ? (
         <div className="empty">
           <p className="empty__title">No chores yet.</p>
-          <p className="empty__text">Tell lastdone what you did or what to keep track of. Everything stays on this device.</p>
+          <p className="empty__text">Tell lastdone what you did or what to keep track of. Everything stays on this device unless you set up your own storage.</p>
           <ul className="empty__examples">
             {EXAMPLES.map((text) => (
               <li key={text}>
@@ -413,7 +439,7 @@ export function TaskList({ tasks, store, log, now, onDone, onDelete, onRemoveEnt
               </li>
             ))}
           </ul>
-          <AddChore store={store} onAdd={onAdd} />
+          <AddChore store={store} onAdd={onAdd} form={newChore} onForm={setNewChore} />
         </div>
       ) : (
         <>
@@ -424,7 +450,7 @@ export function TaskList({ tasks, store, log, now, onDone, onDelete, onRemoveEnt
               <ol className="rows">{free.map(renderRow)}</ol>
             </>
           )}
-          <AddChore store={store} onAdd={onAdd} />
+          <AddChore store={store} onAdd={onAdd} form={newChore} onForm={setNewChore} />
         </>
       )}
     </section>

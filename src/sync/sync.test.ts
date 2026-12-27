@@ -1,0 +1,268 @@
+// This browser, with its real store, and another device that only holds records, on one storage in
+// memory: what localkeep really asks of the adapter.
+import { IDBFactory } from 'fake-indexeddb'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { Adapter } from 'localkeep'
+import type { Store } from '../domain/store'
+import type { Chore } from './records'
+
+const files = new Map<string, { content: string; sha: string }>()
+let version = 0
+const storage = vi.hoisted(() => ({ fetch: async (_url: string, _init: RequestInit): Promise<Response> => new Response() }))
+storage.fetch = async (url, { method = 'GET', body }) => {
+  const path = decodeURIComponent(new URL(url).pathname)
+  if (!path.includes('/contents/')) return Response.json({ private: true, permissions: { push: true } })
+  const file = files.get(path)
+  if (method === 'GET')
+    return file ? Response.json({ type: 'file', size: file.content.length, encoding: 'base64', ...file }) : Response.json({}, { status: 404 })
+  const { sha, content } = JSON.parse(String(body)) as { sha?: string; content: string }
+  if (sha !== file?.sha) return Response.json({}, { status: 409 })
+  files.set(path, { content, sha: `v${(version += 1)}` })
+  return Response.json({})
+}
+
+// Only when asked.
+vi.mock('localkeep', async (original) => {
+  const real = await original<typeof import('localkeep')>()
+  const locks = () => {
+    const last = new Map<string, Promise<unknown>>()
+    return {
+      request: (name: string, _options: unknown, work: (lock: unknown) => unknown) => {
+        const run = () => work({ name })
+        const turn = (last.get(name) ?? Promise.resolve()).then(run, run)
+        last.set(name, turn)
+        return turn
+      },
+    } as unknown as LockManager
+  }
+  return {
+    ...real,
+    createKeep: ({ adapter }: { adapter: Adapter }, database: IDBFactory = indexedDB) =>
+      real.createKeep(
+        { adapter },
+        {
+          indexedDB: database,
+          locks: locks(),
+          channel: undefined,
+          fetch: ((url: string, init: RequestInit) => storage.fetch(url, init)) as typeof fetch,
+          rest: async () => {},
+          later: () => () => {},
+        },
+      ),
+  }
+})
+vi.mock('localkeep/panel', () => ({ mountPanel: () => () => {} }))
+
+type Keep = (typeof import('./sync'))['keep']
+const DAY = '2026-12-20T09:00:00.000Z'
+const TARGET = { kind: 'github', repo: 'me/data', token: 'T' } as const
+const ok = async (result: ReturnType<Keep['sync']>) => expect(await result).toMatchObject({ status: 'done' })
+
+let database: IDBFactory
+let store: Store
+let keep: Keep
+let adapter: Adapter
+/** The chores with something being written in their form. */
+let writtenIn: string[]
+
+/** Loads the page again, on what this browser keeps. */
+async function open() {
+  await keep?.close()
+  vi.resetModules()
+  ;({ store } = await import('../domain/board'))
+  ;({ keep, adapter } = await import('./sync'))
+}
+
+/** The other device. */
+const phone = new Map<string, Chore>()
+let phoneKeep: Keep
+
+/** Writes over what is stored, as something else than lastdone would. */
+const overwrite = (text: string) =>
+  new Promise<void>((resolve) => {
+    const request = database.open('lastdone-data')
+    request.onsuccess = () => {
+      const tx = request.result.transaction('kv', 'readwrite')
+      tx.objectStore('kv').put(text, 'lastdone:data')
+      tx.oncomplete = () => {
+        request.result.close()
+        resolve()
+      }
+    }
+  })
+
+/** Three chores, on both devices. */
+async function shared() {
+  for (const name of ['Water the plants', 'Descale the kettle', 'Change the sheets']) store.addTask({ name }, new Date(DAY))
+  await ok(keep.configure(TARGET))
+  await ok(phoneKeep.useSetupCode(await keep.setupCode()))
+  expect(phone.size).toBe(3)
+}
+const names = () => store.tasks.map(({ name }) => name).sort()
+const idOf = (name: string) => store.tasks.find((t) => t.name === name)!.id
+const onPhone = (name: string) => [...phone.values()].find((c) => c.name === name)
+async function phoneChanges(name: string, change: Partial<Chore> | undefined) {
+  const chore = onPhone(name)!
+  if (change) phone.set(`chores/${chore.id}`, { ...chore, ...change })
+  else phone.delete(`chores/${chore.id}`)
+  await ok(phoneKeep.sync())
+}
+
+beforeEach(async () => {
+  database = new IDBFactory()
+  writtenIn = []
+  const stored = new Map<string, string>()
+  vi.stubGlobal('indexedDB', database)
+  vi.stubGlobal('window', { indexedDB: database })
+  const page = { addEventListener: () => {}, removeEventListener: () => {} }
+  vi.stubGlobal('document', { ...page, querySelectorAll: () => writtenIn.map((unsaved) => ({ dataset: { unsaved } })) })
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => void stored.set(key, value),
+    removeItem: (key: string) => void stored.delete(key),
+  })
+  files.clear()
+  phone.clear()
+  await open()
+  const { createKeep } = (await import('localkeep')) as unknown as { createKeep: (o: { adapter: Adapter }, d: IDBFactory) => Keep }
+  phoneKeep = createKeep(
+    {
+      adapter: {
+        app: 'lastdone',
+        schema: 1,
+        read: () => new Map(phone),
+        apply: ({ put, remove }) => {
+          for (const [key, value] of put) phone.set(key, value as Chore)
+          for (const key of remove) phone.delete(key)
+        },
+      },
+    },
+    new IDBFactory(),
+  )
+})
+afterEach(async () => {
+  await Promise.all([keep.close(), phoneKeep.close()])
+  vi.unstubAllGlobals()
+})
+
+it('sends a change that is still being saved, and shows what comes under one made meanwhile', async () => {
+  await shared()
+  await phoneChanges('Descale the kettle', { intervalDays: 30 })
+  store.logDone(idOf('Water the plants'), new Date(DAY))
+  await ok(keep.sync())
+  await ok(phoneKeep.sync())
+  expect(onPhone('Water the plants')?.log).toEqual([DAY])
+  expect(store.tasks.find(({ name }) => name === 'Descale the kettle')?.intervalDays).toBe(30)
+})
+
+it('brings a chore deleted elsewhere back with its whole history when it was done here', async () => {
+  await shared()
+  const plants = idOf('Water the plants')
+  store.logDone(plants, new Date(DAY))
+  await ok(keep.sync())
+  await ok(phoneKeep.sync())
+  await phoneChanges('Water the plants', undefined)
+  await phoneChanges('Change the sheets', undefined)
+  store.logDone(plants, new Date('2026-12-26T09:00:00.000Z'))
+  await ok(keep.sync())
+  expect(names()).toEqual(['Descale the kettle', 'Water the plants'])
+  await ok(phoneKeep.sync())
+  expect(onPhone('Water the plants')?.log).toHaveLength(2)
+})
+
+it('does not take away a chore whose form is being written in, and gives it back to the others', async () => {
+  await shared()
+  await phoneChanges('Water the plants', undefined)
+  writtenIn = [idOf('Water the plants')]
+  await ok(keep.sync())
+  expect(names()).toHaveLength(3)
+  await ok(phoneKeep.sync())
+  expect(onPhone('Water the plants')).toBeDefined()
+
+  writtenIn = []
+  await phoneChanges('Water the plants', undefined)
+  await ok(keep.sync())
+  expect(names()).toEqual(['Change the sheets', 'Descale the kettle'])
+})
+
+it('sends nothing while the board cannot be read, and then loses no chore for good', async () => {
+  await shared()
+  await overwrite('{"version":1,"tasks":[{"id":')
+  await open()
+  expect(store.loadError).toBeDefined()
+  expect(await keep.sync()).toMatchObject({ status: 'error', error: { code: 'data' } })
+
+  // The user goes on from an empty board: the others were lost here, and not deleted.
+  store.addTask({ name: 'Mop the floor' })
+  await store.saved()
+  await open()
+  await ok(keep.sync())
+  await vi.waitFor(() => expect(names()).toEqual(['Change the sheets', 'Descale the kettle', 'Mop the floor', 'Water the plants']))
+  await ok(phoneKeep.sync())
+  expect(phone.size).toBe(4)
+})
+
+it('does not insist when the storage stops answering before the lost chores are back', async () => {
+  await shared()
+  await overwrite('{"version":1,"tasks":[{"id":')
+  await open()
+  store.addTask({ name: 'Mop the floor' })
+  await store.saved()
+  await open()
+  const { fetch } = storage
+  let asked = 0
+  storage.fetch = async (url, init) => {
+    if (asked > 0 || init.method === 'PUT') asked += 1
+    if (asked > 1) throw new TypeError('Failed to fetch')
+    return fetch(url, init)
+  }
+  try {
+    await ok(keep.sync())
+    await vi.waitFor(() => expect(keep.state.error?.code).toBe('network'))
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    // localkeep tries a request again a few times by itself.
+    expect(asked).toBeLessThan(10)
+    expect(names()).toHaveLength(1)
+  } finally {
+    storage.fetch = fetch
+  }
+  await ok(keep.sync())
+  expect(names()).toHaveLength(4)
+})
+
+it('sends nothing from what stands in for the main storage', async () => {
+  await shared()
+  const real = await import('../domain/idb')
+  vi.stubGlobal('indexedDB', undefined)
+  const { Store: Board } = await import('../domain/store')
+  const other = new Board(await real.openStorage(undefined, globalThis.localStorage))
+  await expect(other.exchange(() => undefined)).rejects.toThrow('main storage')
+})
+
+it('leaves alone a chore it cannot read, and takes it once it can', async () => {
+  await shared()
+  const later = { id: 'x', name: 'Later', aliases: [], createdAt: DAY, log: [{ at: DAY }] } as unknown as Chore
+  phone.set('chores/x', later)
+  await phoneChanges('Water the plants', { log: 'often' as unknown as string[] })
+  await ok(keep.sync())
+  await ok(keep.sync())
+  expect(names()).toEqual(['Change the sheets', 'Descale the kettle', 'Water the plants'])
+  await ok(phoneKeep.sync())
+  expect(phone.get('chores/x')).toEqual(later)
+
+  phone.set('chores/x', { ...later, log: [DAY] })
+  await ok(phoneKeep.sync())
+  await ok(keep.sync())
+  expect(names()).toContain('Later')
+})
+
+it('writes nothing once the sync was stopped, nor over what changed since it was read', async () => {
+  await shared()
+  const before = (await adapter.read()) as Map<string, Chore>
+  const [key, chore] = [...before][0]!
+  const given = { put: new Map(), remove: [key], expected: before }
+  await expect(adapter.apply({ ...given, signal: AbortSignal.abort() })).rejects.toMatchObject({ code: 'stopped' })
+  store.logDone(chore.id)
+  expect(await adapter.apply(given)).toBe(false)
+  expect(names()).toHaveLength(3)
+})
