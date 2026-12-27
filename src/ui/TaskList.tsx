@@ -84,8 +84,8 @@ function Marks({ task, log }: { task: Task; log: LogEntry[] }) {
 export interface ScheduleDraft {
   name?: string
   every?: string
-  /** The chore when the writing began. */
-  from?: Task
+  /** What each field showed when the writing began in it. */
+  from?: { name?: string; every?: string }
 }
 
 /** What is being written in the open chore. */
@@ -104,13 +104,13 @@ const everyOf = (task: Task): string => (task.intervalDays ? String(task.interva
  */
 export function schedulePatch(task: Task, draft: ScheduleDraft): TaskPatch {
   const patch: TaskPatch = {}
-  const { from = task } = draft
+  const { from = {} } = draft
   const name = draft.name?.trim()
   if (name && name !== task.name && name !== from.name) {
     patch.name = name
     patch.aliases = [...new Set([...task.aliases, task.name])]
   }
-  if (draft.every !== undefined && (from === task || draft.every !== everyOf(from))) {
+  if (draft.every !== undefined && draft.every !== from.every) {
     const days = Number(draft.every)
     patch.intervalDays = draft.every.trim() && days >= 1 ? Math.round(days) : null
   }
@@ -123,22 +123,34 @@ export function schedulePatch(task: Task, draft: ScheduleDraft): TaskPatch {
  */
 export const passKey = (entry: LogEntry, rank: number) => `${entry.at} ${rank}`
 
-type RowActions = Pick<Props, 'store' | 'now' | 'onDone' | 'onDelete' | 'onRemoveEntry' | 'onEdit'>
+type RowActions = Pick<Props, 'now' | 'onDone' | 'onDelete' | 'onRemoveEntry' | 'onEdit'>
+
+/** The open chore, as it was before it was deleted elsewhere. */
+interface Seen {
+  task: Task
+  entries: LogEntry[]
+  /** Its place in the list. */
+  rank: number
+}
 
 interface Drafted {
   /** Kept by the list: a change of schedule made elsewhere moves the row to another group. */
   draft: Draft
   onDraft: (draft: Draft) => void
+  /** Deleted, and only shown for what is being written in it. */
+  gone: boolean
+  log: LogEntry[]
 }
 
-function History({ task, store, now, draft: { schedule, pastDay }, onDraft, onDone, onDelete, onRemoveEntry, onEdit }: RowActions & Drafted & { task: Task }) {
-  const entries = store.history(task.id)
+function History({ task, log, gone, now, draft: { schedule, pastDay }, onDraft, onDone, onDelete, onRemoveEntry, onEdit }: RowActions & Drafted & { task: Task }) {
+  const entries = log.filter((e) => e.taskId === task.id).sort((a, b) => b.at.localeCompare(a.at))
   const history = useRef<HTMLElement>(null)
   const [confirming, setConfirming] = useState<string | undefined>()
   const [showAll, setShowAll] = useState(false)
   const every = schedule.every ?? everyOf(task)
   const name = schedule.name ?? task.name
-  const write = (change: ScheduleDraft) => onDraft({ pastDay, schedule: { from: task, ...schedule, ...change } })
+  const write = (field: 'name' | 'every', value: string) =>
+    onDraft({ pastDay, schedule: { ...schedule, [field]: value, from: { [field]: field === 'name' ? name : every, ...schedule.from } } })
   const [deleting, setDeleting] = useState(false)
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
   const shown = showAll ? entries : entries.slice(0, 6)
@@ -158,7 +170,12 @@ function History({ task, store, now, draft: { schedule, pastDay }, onDraft, onDo
   }
 
   return (
-    <div className="details" id={`details-${task.id}`} data-unsaved={pastDay || Object.keys(schedulePatch(task, schedule)).length ? task.id : undefined}>
+    <div className="details" id={`details-${task.id}`}>
+      {gone && (
+        <p className="details__gone" role="status">
+          This chore has been deleted. Save or log it to put it back with its history, or close it to let it go.
+        </p>
+      )}
       <section ref={history} tabIndex={-1} className="details__block" aria-label="History">
         <h3 className="details__title">History</h3>
         {entries.length === 0 ? (
@@ -174,7 +191,7 @@ function History({ task, store, now, draft: { schedule, pastDay }, onDraft, onDo
                     {at.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(at.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) })}
                   </span>
                   <span className="history__ago">{relativeDay(at, now)}</span>
-                  {confirming === key ? (
+                  {gone ? null : confirming === key ? (
                     <button type="button" className="text-button text-button--danger" onClick={() => { onRemoveEntry(task, entry); setConfirming(undefined); history.current?.focus() }}>
                       Confirm remove
                     </button>
@@ -206,19 +223,19 @@ function History({ task, store, now, draft: { schedule, pastDay }, onDraft, onDo
         <h3 className="details__title">Schedule</h3>
         <label className="field">
           <span className="field__label">Name</span>
-          <input value={name} dir="auto" autoFocus={schedule.name !== undefined} onChange={(e) => write({ name: e.target.value })} required />
+          <input value={name} dir="auto" autoFocus={schedule.name !== undefined} onChange={(e) => write('name', e.target.value)} required />
         </label>
         <label className="field field--every">
           <span className="field__label">Every</span>
           <span className="field__row">
-            <input type="number" inputMode="numeric" min={1} max={MAX_INTERVAL} value={every} autoFocus={schedule.every !== undefined} onChange={(e) => write({ every: e.target.value })} placeholder="—" />
+            <input type="number" inputMode="numeric" min={1} max={MAX_INTERVAL} value={every} autoFocus={schedule.every !== undefined} onChange={(e) => write('every', e.target.value)} placeholder="—" />
             <span>days</span>
           </span>
           <span className="field__hint">Leave empty for no schedule.</span>
         </label>
         <div className="details__actions">
           <button type="submit" className="button">Save</button>
-          {deleting ? (
+          {gone ? null : deleting ? (
             <button type="button" className="button button--danger" onClick={() => onDelete(task)}>
               Delete {entries.length ? `with ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}` : 'chore'}
             </button>
@@ -233,16 +250,15 @@ function History({ task, store, now, draft: { schedule, pastDay }, onDraft, onDo
   )
 }
 
-function Row({ task, log, open, next, onToggle, rowRef, ...actions }: RowActions & Drafted & {
+function Row({ task, open, next, onToggle, rowRef, ...actions }: RowActions & Drafted & {
   task: Task
-  log: LogEntry[]
   open: boolean
   /** First departure that is not late: its figure gets the timetable highlight. */
   next: boolean
   onToggle: () => void
   rowRef: (el: HTMLLIElement | null) => void
 }) {
-  const { now, onDone } = actions
+  const { now, log, onDone } = actions
   const state: Status = status(task, log, now)
   const due = dueCell(task, log, now)
   const last = lastDone(task, log)
@@ -343,10 +359,23 @@ function AddChore({ store, onAdd, form, onForm }: Pick<Props, 'store' | 'onAdd'>
   )
 }
 
-export function TaskList({ tasks, store, log, now, onDone, onDelete, onRemoveEntry, onAdd, onEdit, onExample }: Props) {
+export function TaskList({ tasks: stored, store, log: storedLog, now, onDone, onDelete, onRemoveEntry, onAdd, onEdit, onExample }: Props) {
   const [openId, setOpenId] = useState<string | undefined>()
   const [draft, setDraft] = useState(NO_DRAFT)
   const [newChore, setNewChore] = useState(NO_CHORE)
+  // Deleted in another tab or on another device, the open chore goes, but not with what is being
+  // written in it: it stays on screen, and only saving that puts it back.
+  const seen = useRef<Seen>(undefined)
+  const rank = stored.findIndex((t) => t.id === openId)
+  useEffect(() => {
+    if (rank >= 0) seen.current = { task: stored[rank]!, entries: storedLog.filter((e) => e.taskId === openId), rank }
+  })
+  const isWritten = (task: Task) => Boolean(draft.pastDay) || Object.keys(schedulePatch(task, draft.schedule)).length > 0
+  const last = seen.current
+  const gone = last && rank < 0 && last.task.id === openId && isWritten(last.task) ? last : undefined
+  const tasks = gone ? [...stored.slice(0, gone.rank), gone.task, ...stored.slice(gone.rank)] : stored
+  const log = gone ? [...storedLog, ...gone.entries] : storedLog
+  const putBack = () => gone && store.restoreTask(gone.task, gone.entries)
   const board = useRef<HTMLElement>(null)
   const rows = useRef(new Map<string, HTMLLIElement>())
   const positions = useRef(new Map<string, number>())
@@ -401,13 +430,13 @@ export function TaskList({ tasks, store, log, now, onDone, onDelete, onRemoveEnt
     <Row
       key={task.id}
       task={task}
-      store={store}
       log={log}
       now={now}
-      onDone={onDone}
-      onDelete={(deleted) => { onDelete(deleted); board.current?.focus() }}
+      gone={task === gone?.task}
+      onDone={(id, at) => { if (id === gone?.task.id) putBack(); onDone(id, at) }}
+      onDelete={(deleted) => { setDraft(NO_DRAFT); onDelete(deleted); board.current?.focus() }}
       onRemoveEntry={onRemoveEntry}
-      onEdit={onEdit}
+      onEdit={(edited, patch) => { putBack(); onEdit(edited, patch) }}
       open={openId === task.id}
       next={task.id === nextId}
       draft={draft}

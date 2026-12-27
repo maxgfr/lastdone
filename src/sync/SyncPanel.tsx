@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { sync } from './switch'
 
+/** A chore does not say when it was changed: which of the two shows is not a matter of date. */
+const ASIDE = 'Changed on two devices at once. One version shows on your board; here is the other.'
+
 /**
  * A copy on a storage of the user's own: localkeep's panel, in the board's colours (`styles.css`).
  * Nothing of it is loaded before it is asked for.
@@ -16,7 +19,7 @@ export function SyncPanel() {
     let unmount = () => {}
     sync.load().then(
       ({ keep, mountPanel }) => {
-        if (active && parent.current) unmount = mountPanel(parent.current, keep, { heading: 4, files: false })
+        if (active && parent.current) unmount = mountPanel(parent.current, keep, { heading: 4, files: false, messages: { asideHint: ASIDE } })
       },
       () => {
         if (!active) return

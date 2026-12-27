@@ -169,7 +169,7 @@ export function Settings({ store, llm, webgpu, now, onModel, onEnableAi }: Props
         </div>
         {confirmImport && (
           <div className="settings__confirm" role="alert">
-            <p>Importing replaces everything on this device{sync.isSetUp() && ', and on those that share your storage,'} with the file’s content.</p>
+            <p>Importing replaces everything on this device with the file’s content.{sync.isSetUp() && ' The devices that share your storage follow at their next sync, but keep what they changed or added since their last one.'}</p>
             <p>It holds {summary(parseExport(confirmImport))}.{data.tasks.length > 0 && ' What you have now is kept as a copy below.'}</p>
             <div className="settings__row">
               <button type="button" className="button button--danger" onClick={runImport}>Replace my data</button>

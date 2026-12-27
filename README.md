@@ -55,9 +55,9 @@ Settings can keep a copy on a storage of your own (GitHub, GitLab, Codeberg, S3,
 
 - **Kept there:** every chore, with its schedule and its whole history. **Not kept:** the choice of model, notifications, and the copies set aside before an import.
 - Two devices that changed the same chore keep the dates of both. When both changed its name or its schedule, one version shows and the other can be put back from the panel. If one of them was also done meanwhile, both histories stay: the other name still works in your sentences, and the shorter schedule counts.
-- What one device deletes goes everywhere, unless another one changed it meanwhile: it is kept then, with its history. A chore that you are editing is not taken away from you.
-- An import replaces the chores of every device that shares the storage.
-- The setup code is all it takes to read the copy: keep it like a password.
+- What one device deletes goes everywhere, unless another one changed it meanwhile: it is kept then, with its history. What you are writing in a chore that goes stays on screen, and saving it puts the chore back.
+- An import replaces what is on this device. The others follow at their next sync, but keep what they changed or added since their last one.
+- With the setup code, anyone can read and change the copy (for a folder, anyone who can open it too): keep it like a password.
 
 ## Development
 

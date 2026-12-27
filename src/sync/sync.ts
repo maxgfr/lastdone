@@ -5,7 +5,7 @@
  */
 import { createKeep, KeepError, type Adapter } from 'localkeep'
 import { store } from '../domain/board'
-import { idOf, isChore, mergeChore, readChore, same, toRecords, withRecords, type Chore, type Records } from './records'
+import { isChore, keyOf, mergeChore, readChore, same, toRecords, withRecords, type Chore, type Records } from './records'
 
 export { mountPanel } from 'localkeep/panel'
 
@@ -13,17 +13,16 @@ export { mountPanel } from 'localkeep/panel'
 const unreadable = new Set<string>()
 
 /**
- * The board, when it had to start again since the last sync because the stored one could not be
- * read (see `Store.lostAfter`). What is not in it was lost and not deleted: left alone this once,
- * the storage gives it back at the next sync.
+ * The board, when it had to start again because the stored one could not be read (see
+ * `Store.hasLost`). What is not in it was lost and not deleted: left alone this once, the storage
+ * gives it back at the next sync.
  */
 let startedAgain: Records | undefined
 
 const isLeftAlone = (key: string): boolean => unreadable.has(key) || (startedAgain !== undefined && !startedAgain.has(key))
 
-/** Someone is writing in this chore: taken away now, what they typed would go with it. */
-const isWrittenIn = (key: string): boolean =>
-  [...document.querySelectorAll<HTMLElement>('[data-unsaved]')].some((form) => form.dataset.unsaved === idOf(key))
+/** Two chores that have nothing in common but their id, which can come from a file written by hand. */
+const homonyms = new Set<string>()
 
 export const adapter: Adapter = {
   app: 'lastdone',
@@ -38,24 +37,33 @@ export const adapter: Adapter = {
   merge(key, base, mine, theirs) {
     const [here, there] = [readChore(key, mine), readChore(key, theirs)]
     if (!here || !there) return here ? theirs : mine
+    if (base === undefined && here.createdAt !== there.createdAt) {
+      homonyms.add(key)
+      return undefined
+    }
     return mergeChore(readChore(key, base), here, there)
   },
 
+  // Asked right after `merge` gave nothing.
+  fork(key, value, seed) {
+    if (!homonyms.delete(key)) return undefined
+    const chore = value as Chore
+    const id = `${chore.id}-${seed.toString(36)}`
+    return [keyOf(id), { ...chore, id }]
+  },
+
   async read() {
-    const { last } = keep.state
-    const lost = last !== undefined && store.lostAfter(last)
     let records: Records = new Map()
     await store.exchange((stored) => {
       records = toRecords(stored)
       return undefined
     })
-    startedAgain = lost ? records : undefined
+    startedAgain = (await store.hasLost()) ? records : undefined
     return records
   },
 
-  async apply({ put, remove, expected, signal, wrote }) {
+  async apply({ put, remove, expected, signal }) {
     let isDone = false
-    let isHeld = false
     await store.exchange((stored) => {
       // Disconnected while this waited for its turn.
       if (signal?.aborted) throw new KeepError('stopped')
@@ -68,14 +76,9 @@ export const adapter: Adapter = {
         if (chore) taken.set(key, chore)
         else unreadable.add(key)
       }
-      const leaving = remove.filter((key) => !isWrittenIn(key))
-      isHeld = leaving.length < remove.length
-      return withRecords(stored, taken, leaving)
+      return withRecords(stored, taken, remove)
     })
-    if (!isDone || !isHeld) return isDone
-    // What stays here goes back to the storage.
-    wrote?.()
-    return false
+    return isDone
   },
 }
 
@@ -89,6 +92,7 @@ keep.subscribe((state) => {
   unreadable.clear()
   if (lastSync() === last) return
   last = lastSync()
-  // That sync left alone what this device had lost: the next one brings it back.
-  if (startedAgain) void keep.sync()
+  // That sync left alone what this device had lost: the next one brings it back. Only one follows,
+  // so not before that is written.
+  if (startedAgain) store.recovered().then(() => keep.sync(), () => {})
 })

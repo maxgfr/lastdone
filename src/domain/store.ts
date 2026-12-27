@@ -155,6 +155,8 @@ export interface Copy {
 
 export const STORAGE_KEY = 'lastdone:data'
 export const COPY_PREFIX = `${STORAGE_KEY}:backup-`
+/** Holds something from the moment a board that could not be read is replaced, until `recovered()`. */
+const LOST_KEY = `${STORAGE_KEY}:lost`
 /** A free key for a copy made now: two copies can be made in the same millisecond. */
 export function copyKey(taken: (key: string) => boolean): string {
   let time = Date.now()
@@ -354,7 +356,10 @@ export class Store {
     const setAside = (text: string) => {
       if (!this.isCopied(text)) entries[copyKey((key) => key in entries || this.storage?.getItem(key) != null)] = text
     }
-    if (changes.length && raw !== null && raw === this.unreadable?.text) setAside(raw)
+    if (changes.length && raw !== null && raw === this.unreadable?.text) {
+      setAside(raw)
+      if (this.storage?.update) entries[LOST_KEY] = new Date().toISOString()
+    }
     for (const { apply, keepCopy } of changes) {
       if (keepCopy && data.tasks.length) setAside(JSON.stringify(data))
       data = apply(data)
@@ -447,17 +452,22 @@ export class Store {
     await this.saved()
   }
 
-  /** Whether unreadable data has been set aside after `date`. */
-  lostAfter(date: Date): boolean {
-    return this.copies().some(({ savedAt, text }) => {
-      if (savedAt <= date) return false
-      try {
-        parseData(JSON.parse(text))
-        return false
-      } catch {
-        return true
-      }
+  /**
+   * For the sync: whether the board had to start again, in any tab, because the stored one could not
+   * be read. Asked after reading the board: the two are written together.
+   */
+  async hasLost(): Promise<boolean> {
+    let lost = false
+    await this.storage?.update?.(LOST_KEY, (since) => {
+      lost = Boolean(since)
+      return {}
     })
+    return lost
+  }
+
+  /** What was lost will come back from elsewhere: from now on, what is not here was deleted. */
+  async recovered(): Promise<void> {
+    await this.storage?.update?.(LOST_KEY, () => ({ [LOST_KEY]: '' }))
   }
 
   private commit(apply: Change['apply'], keepCopy = false) {

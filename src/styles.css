@@ -564,6 +564,12 @@ svg {
   font-size: 0.9375rem;
 }
 
+.details__gone {
+  grid-column: 1 / -1;
+  color: var(--ink);
+  font-weight: 600;
+}
+
 .details__actions {
   display: flex;
   flex-wrap: wrap;

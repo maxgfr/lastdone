@@ -18,6 +18,14 @@ describe('schedulePatch', () => {
     expect(schedulePatch(task, { every: '' })).toEqual({ intervalDays: null })
   })
 
+  it('compares each field with what it showed when it was first written in', () => {
+    // Set to 9 elsewhere while the name was being written, then to 5 here.
+    const now = { ...task, intervalDays: 9 }
+    expect(schedulePatch(now, { every: '5', from: { every: '9' } })).toEqual({ intervalDays: 5 })
+    // Put back as it was: what is there now stays.
+    expect(schedulePatch(now, { every: '5', from: { every: '5' } })).toEqual({})
+  })
+
   it('ignores a name edited back to the same value', () => {
     expect(schedulePatch(task, { name: ' Water the plants ' })).toEqual({})
   })

@@ -10,7 +10,6 @@ export type Records = Map<string, Chore>
 
 const PREFIX = 'chores/'
 export const keyOf = (id: string): string => PREFIX + id
-export const idOf = (key: string): string => key.slice(PREFIX.length)
 export const isChore = (key: string): boolean => key.startsWith(PREFIX)
 
 export function toRecords({ tasks, log }: Data): Records {
@@ -65,7 +64,7 @@ function mergeList(base: readonly string[], mine: readonly string[], theirs: rea
   const [before, here, there] = [count(base), count(mine), count(theirs)]
   return [...new Set([...theirs, ...mine])].flatMap((item) => {
     const [b, h, t] = [before(item), here(item), there(item)]
-    return Array<string>(h === b ? t : t === b ? h : Math.max(h, t)).fill(item)
+    return Array<string>(h === b ? t : t === b ? h : h < b && t < b ? Math.min(h, t) : Math.max(h, t)).fill(item)
   })
 }
 

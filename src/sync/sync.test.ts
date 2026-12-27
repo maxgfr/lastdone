@@ -62,8 +62,6 @@ let database: IDBFactory
 let store: Store
 let keep: Keep
 let adapter: Adapter
-/** The chores with something being written in their form. */
-let writtenIn: string[]
 
 /** Loads the page again, on what this browser keeps. */
 async function open() {
@@ -110,12 +108,10 @@ async function phoneChanges(name: string, change: Partial<Chore> | undefined) {
 
 beforeEach(async () => {
   database = new IDBFactory()
-  writtenIn = []
   const stored = new Map<string, string>()
   vi.stubGlobal('indexedDB', database)
   vi.stubGlobal('window', { indexedDB: database })
-  const page = { addEventListener: () => {}, removeEventListener: () => {} }
-  vi.stubGlobal('document', { ...page, querySelectorAll: () => writtenIn.map((unsaved) => ({ dataset: { unsaved } })) })
+  vi.stubGlobal('document', { addEventListener: () => {}, removeEventListener: () => {} })
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => stored.get(key) ?? null,
     setItem: (key: string, value: string) => void stored.set(key, value),
@@ -170,21 +166,6 @@ it('brings a chore deleted elsewhere back with its whole history when it was don
   expect(onPhone('Water the plants')?.log).toHaveLength(2)
 })
 
-it('does not take away a chore whose form is being written in, and gives it back to the others', async () => {
-  await shared()
-  await phoneChanges('Water the plants', undefined)
-  writtenIn = [idOf('Water the plants')]
-  await ok(keep.sync())
-  expect(names()).toHaveLength(3)
-  await ok(phoneKeep.sync())
-  expect(onPhone('Water the plants')).toBeDefined()
-
-  writtenIn = []
-  await phoneChanges('Water the plants', undefined)
-  await ok(keep.sync())
-  expect(names()).toEqual(['Change the sheets', 'Descale the kettle'])
-})
-
 it('sends nothing while the board cannot be read, and then loses no chore for good', async () => {
   await shared()
   await overwrite('{"version":1,"tasks":[{"id":')
@@ -200,6 +181,80 @@ it('sends nothing while the board cannot be read, and then loses no chore for go
   await vi.waitFor(() => expect(names()).toEqual(['Change the sheets', 'Descale the kettle', 'Mop the floor', 'Water the plants']))
   await ok(phoneKeep.sync())
   expect(phone.size).toBe(4)
+})
+
+it('deletes nothing after such a loss when the storage was disconnected meanwhile', async () => {
+  await shared()
+  const code = await keep.setupCode()
+  await keep.disconnect()
+  await overwrite('{"version":1,"tasks":[{"id":')
+  await open()
+  store.addTask({ name: 'Mop the floor' })
+  await store.saved()
+  await open()
+  await ok(keep.useSetupCode(code))
+  await vi.waitFor(() => expect(names()).toHaveLength(4))
+  await ok(phoneKeep.sync())
+  expect(phone.size).toBe(4)
+})
+
+it('deletes nothing after a loss that another tab went on from', async () => {
+  await shared()
+  await overwrite('{"version":1,"tasks":[{"id":')
+  const { openStorage } = await import('../domain/idb')
+  const { Store: Board } = await import('../domain/store')
+  const other = new Board(await openStorage())
+  other.addTask({ name: 'Mop the floor' })
+  await other.saved()
+  await ok(keep.sync())
+  await vi.waitFor(() => expect(names()).toHaveLength(4))
+  await ok(phoneKeep.sync())
+  expect(phone.size).toBe(4)
+})
+
+it('brings the lost chores back once, even when the clock was ahead', async () => {
+  await shared()
+  await overwrite('{"version":1,"tasks":[{"id":')
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 86_400_000 })
+  await open()
+  store.addTask({ name: 'Mop the floor' })
+  await store.saved()
+  vi.useRealTimers()
+  await open()
+  const { fetch } = storage
+  let asked = 0
+  storage.fetch = async (url, init) => {
+    asked += 1
+    return fetch(url, init)
+  }
+  try {
+    await ok(keep.sync())
+    await vi.waitFor(() => expect(names()).toHaveLength(4))
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(asked).toBeLessThan(15)
+  } finally {
+    storage.fetch = fetch
+  }
+  // From then on a chore deleted here is deleted.
+  store.deleteTask(idOf('Mop the floor'))
+  await ok(keep.sync())
+  await ok(phoneKeep.sync())
+  expect(onPhone('Mop the floor')).toBeUndefined()
+})
+
+it('keeps two chores that files gave the same id, each with its history', async () => {
+  const file = (name: string, createdAt: string, at: string) =>
+    ({ version: 1, tasks: [{ id: '1', name, aliases: [], createdAt }], log: [{ taskId: '1', at }] })
+  store.importJSON(JSON.stringify(file('Water the plants', DAY, DAY)))
+  const other = '2026-11-02T09:00:00.000Z'
+  phone.set('chores/1', { id: '1', name: 'Descale the kettle', aliases: [], createdAt: other, log: [other] })
+  await ok(phoneKeep.configure(TARGET))
+  await ok(keep.useSetupCode(await phoneKeep.setupCode()))
+  await ok(phoneKeep.sync())
+  expect(names()).toEqual(['Descale the kettle', 'Water the plants'])
+  expect(store.history(idOf('Water the plants')).map(({ at }) => at)).toEqual([DAY])
+  expect(store.history(idOf('Descale the kettle')).map(({ at }) => at)).toEqual([other])
+  expect([...phone.values()].map(({ name }) => name).sort()).toEqual(names())
 })
 
 it('does not insist when the storage stops answering before the lost chores are back', async () => {

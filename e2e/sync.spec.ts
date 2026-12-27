@@ -233,6 +233,35 @@ test('two devices that had a board each keep both', async ({ page, browser }) =>
   await phone.context().close()
 })
 
+async function rename(page: Page, name: string, to: string) {
+  await toBoard(page)
+  await chore(page, name).click()
+  await row(page, name).getByLabel('Name').fill(to)
+  await row(page, name).getByRole('button', { name: 'Save' }).click()
+  await expect(chore(page, to)).toBeVisible()
+}
+
+test('a chore renamed on both devices shows one name, and the panel holds the other', async ({ page, browser }) => {
+  await openBefore(page)
+  await connect(page)
+  const phone = await secondDevice(browser, page)
+  await rename(page, 'Water the plants', 'Water the balcony')
+  await rename(phone, 'Water the plants', 'Water the garden')
+  await sync(page)
+  await sync(phone)
+  await sync(page)
+  const shown: string[] = []
+  for (const device of [page, phone]) {
+    // Which one is not the most recent: nothing here says when a chore was changed.
+    await expect(panel(device).getByText('One version shows on your board; here is the other.')).toBeVisible()
+    await toBoard(device)
+    shown.push(...(await device.getByRole('button', { name: /^Water the (balcony|garden)$/ }).allTextContents()))
+  }
+  expect(shown).toHaveLength(2)
+  expect(shown[0]).toBe(shown[1])
+  await phone.context().close()
+})
+
 /** What another device did comes by itself, coming back to the page. */
 async function comeBack(page: Page) {
   const { length } = github.calls
@@ -266,18 +295,24 @@ test('what is being written stays when the chore changes or goes elsewhere', asy
   await expect(name).toHaveValue('Water the balcony')
   await expect(name).toBeFocused()
 
+  // Deleted, it only stays on screen: the others do not get it back unless it is saved.
   await remove(phone, 'Water the plants')
   await sync(phone)
-  const { sha } = github.files.get(FILE)!
   await comeBack(page)
-  await expect.poll(() => github.files.get(FILE)!.sha).not.toBe(sha)
+  await expect(row(page, 'Water the plants')).toContainText('This chore has been deleted.')
   await expect(name).toHaveValue('Water the balcony')
+  await expect(name).toBeFocused()
+  await sync(phone)
+  await toBoard(phone)
+  await expect(chore(phone, 'Water the plants')).toHaveCount(0)
   await row(page, 'Water the plants').getByRole('button', { name: 'Save' }).click()
   await sync(page)
   await sync(phone)
   for (const device of [page, phone]) {
     await toBoard(device)
     await expect(row(device, 'Water the balcony')).toContainText('No schedule')
+    await chore(device, 'Water the balcony').click()
+    await expect(history(device, 'Water the balcony')).toHaveText([/Dec 6/, /Dec 1/])
   }
   await phone.context().close()
 })
@@ -309,7 +344,7 @@ test('a file imported over newer chores replaces them everywhere, and its copy p
     mimeType: 'application/json',
     buffer: Buffer.from(BEFORE['lastdone:data']!),
   })
-  await expect(page.getByText('on those that share your storage')).toBeVisible()
+  await expect(page.getByText('The devices that share your storage follow at their next sync')).toBeVisible()
   await page.getByRole('button', { name: 'Replace my data' }).click()
   await sync(page)
   await sync(phone)
@@ -349,6 +384,42 @@ test('two tabs, one of them open since before the setup, send what each one chan
   await sync(page)
   await expect(chore(other, 'Mop the floor')).toBeVisible()
   await phone.context().close()
+})
+
+test('a chore deleted in another tab stays on screen only while something is written in it', async ({ page, context }) => {
+  await openBefore(page)
+  const other = await context.newPage()
+  await other.goto('/')
+  await chore(page, 'Water the plants').click()
+  const name = row(page, 'Water the plants').getByLabel('Name')
+  await name.fill('Water the balcony')
+  await remove(other, 'Water the plants')
+  await expect(row(page, 'Water the plants')).toContainText('This chore has been deleted.')
+  await name.fill('Water the plants')
+  await expect(chore(page, 'Water the plants')).toHaveCount(0)
+
+  // A date being written puts it back too, with its history.
+  await chore(page, 'coffee machine').click()
+  await row(page, 'coffee machine').getByLabel('Done on another day').fill('2026-12-24')
+  await remove(other, 'coffee machine')
+  await expect(row(page, 'coffee machine')).toContainText('This chore has been deleted.')
+  await row(page, 'coffee machine').getByRole('button', { name: 'Log it' }).click()
+  await expect(history(other, 'coffee machine')).toHaveText([/Dec 24/, /Dec 19/])
+  await expect(history(page, 'coffee machine')).toHaveText([/Dec 24/, /Dec 19/])
+})
+
+test('a schedule written after another tab changed it is saved, even back to the first one', async ({ page, context }) => {
+  await openBefore(page)
+  const other = await context.newPage()
+  await other.goto('/')
+  await chore(page, 'Water the plants').click()
+  await row(page, 'Water the plants').getByLabel('Name').fill('Water the balcony')
+  await say(other, 'Water the plants every 9 days')
+  const every = row(page, 'Water the plants').getByLabel(/^Every/)
+  await expect(every).toHaveValue('9')
+  await every.fill('5')
+  await row(page, 'Water the plants').getByRole('button', { name: 'Save' }).click()
+  await expect(row(page, 'Water the balcony')).toContainText('every 5 days')
 })
 
 test('off, the service worker asks nothing outside, and keeps the encryption from its first use on', async ({ browser, baseURL }) => {

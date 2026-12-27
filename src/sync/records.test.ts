@@ -59,6 +59,13 @@ describe('a chore changed on two devices', () => {
     expect(mergeChore(base, mine, theirs)).toEqual(chore({ log: [day(6), day(10), day(12)] }))
   })
 
+  it('gives back no date that both removed, one of them more of its doubles', () => {
+    const twice = chore({ log: [day(1), day(1), day(6)] })
+    const both = [chore({ log: [day(1), day(6), day(10)] }), chore({ log: [day(6)] })] as const
+    expect(mergeChore(twice, both[0], both[1])?.log).toEqual([day(6), day(10)])
+    expect(mergeChore(twice, both[1], both[0])?.log).toEqual([day(6), day(10)])
+  })
+
   it('removes one of two equal dates once, not both', () => {
     const twice = chore({ log: [day(1), day(1)] })
     const once = chore({ log: [day(1)] })
